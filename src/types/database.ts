@@ -323,9 +323,24 @@ export interface DbOrderRow {
   payment_status: PaymentStatus;
   preferred_payment_method: PaymentMethod | null;
   special_instructions: string | null;
+  idempotency_key?: string | null;
   pricing_snapshot?: Record<string, unknown>;
   inventory_deducted_at: string | null;
   inventory_restored_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbOrderIdempotencyKeyRow {
+  id: string;
+  restaurant_id: string;
+  table_session_id: string;
+  actor_key: string;
+  idempotency_key: string;
+  payload_hash: string;
+  status: 'IN_PROGRESS' | 'COMPLETED';
+  order_id: string | null;
+  expires_at: string;
   created_at: string;
   updated_at: string;
 }
@@ -754,6 +769,7 @@ export interface OrderModel {
   paymentStatus: PaymentStatus;
   preferredPaymentMethod: PaymentMethod | null;
   specialInstructions: string | null;
+  idempotencyKey?: string | null;
   pricingSnapshot?: Record<string, unknown>;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
