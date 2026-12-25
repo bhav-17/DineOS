@@ -41,12 +41,12 @@ The open feature PRs were assigned the following versions after `00014`:
 
 | Version | PR | Feature |
 |---|---:|---|
-| `00015` | #73 | Inventory wastage reporting |
-| `00016` | #75 | Configurable pricing rules |
-| `00017` | #71 | Scheduled menu availability |
-| `00018` | #72 | Staff attendance |
-| `00019` | #80 | Staff notification preferences |
-| `00020` | #68 | Menu cost target |
+| `00015` | #89 | Inventory wastage reporting |
+| `00016` | #92 | Configurable pricing rules |
+| `00017` | #87 | Scheduled menu availability |
+| `00018` | #88 | Staff attendance |
+| `00019` | #91 | Staff notification preferences |
+| `00020` | #86 | Menu cost target |
 
 These migrations modify independent schema areas. The sequence is for unique,
 ordered deployment numbering and does not itself create feature dependencies.
