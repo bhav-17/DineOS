@@ -25,7 +25,6 @@ import { createOrTouchAlert, listFloorAlerts, listKitchenStockAlerts } from '@/s
 import {
   buildAlertDedupeKey,
   buildOrderActorKey,
-  calculateOrderPricing,
   canTransitionOrderStatus,
   isOrderIdempotencyExpired,
   KITCHEN_ACTIVE_STATUSES,
