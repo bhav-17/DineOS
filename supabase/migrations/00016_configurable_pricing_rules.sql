@@ -18,7 +18,10 @@ CREATE OR REPLACE FUNCTION public.rpc_place_customer_order_with_pricing_snapshot
   p_payment_method payment_method,
   p_special_instructions TEXT,
   p_items JSONB,
-  p_pricing_snapshot JSONB
+  p_pricing_snapshot JSONB,
+  p_idempotency_key TEXT DEFAULT NULL,
+  p_payload_hash TEXT DEFAULT NULL,
+  p_ttl_seconds INT DEFAULT 86400
 ) RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -44,8 +47,17 @@ BEGIN
     p_total_amount_paise,
     p_payment_method,
     p_special_instructions,
-    p_items
+    p_items,
+    p_idempotency_key,
+    p_payload_hash,
+    p_ttl_seconds
   );
+
+  -- A replay must return the original immutable snapshot, even if pricing rules
+  -- have changed since the first submission.
+  IF COALESCE((v_result->>'idempotentReplay')::boolean, false) THEN
+    RETURN v_result;
+  END IF;
 
   v_order_id := (v_result->'order'->>'id')::uuid;
   UPDATE public.orders
@@ -63,11 +75,11 @@ $$;
 
 REVOKE ALL ON FUNCTION public.rpc_place_customer_order_with_pricing_snapshot(
   UUID, UUID, UUID, UUID, TEXT, order_status, INT, INT, INT, INT, INT,
-  payment_method, TEXT, JSONB, JSONB
+  payment_method, TEXT, JSONB, JSONB, TEXT, TEXT, INT
 ) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.rpc_place_customer_order_with_pricing_snapshot(
   UUID, UUID, UUID, UUID, TEXT, order_status, INT, INT, INT, INT, INT,
-  payment_method, TEXT, JSONB, JSONB
+  payment_method, TEXT, JSONB, JSONB, TEXT, TEXT, INT
 ) TO service_role;
 
 -- Once a non-empty pricing snapshot is attached, later order updates cannot rewrite it.
