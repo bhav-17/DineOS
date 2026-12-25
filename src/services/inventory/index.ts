@@ -427,7 +427,7 @@ export async function listInventoryWastageReport(
       id: row.id,
       ingredientId: row.ingredient_id,
       ingredientName: ingredient?.name ?? 'Ingredient',
-      unit: row.unit_snapshot ?? ingredient?.unit ?? '',
+      unit: row.unit_snapshot ?? 'Unit unavailable',
       reason,
       quantity: Math.abs(Number(row.quantity_delta)),
       notes: row.notes,
