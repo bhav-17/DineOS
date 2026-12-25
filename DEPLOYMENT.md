@@ -66,12 +66,12 @@ on `main` (`00014`). Apply them in ascending version order:
 
 | Version | PR | Migration |
 |---|---:|---|
-| `00015` | #73 | `00015_inventory_wastage_reporting.sql` |
-| `00016` | #75 | `00016_configurable_pricing_rules.sql` |
-| `00017` | #71 | `00017_scheduled_menu_availability.sql` |
-| `00018` | #72 | `00018_staff_attendance.sql` |
-| `00019` | #80 | `00019_staff_notification_preferences.sql` |
-| `00020` | #68 | `00020_menu_cost_target.sql` |
+| `00015` | #89 | `00015_inventory_wastage_reporting.sql` |
+| `00016` | #92 | `00016_configurable_pricing_rules.sql` |
+| `00017` | #87 | `00017_scheduled_menu_availability.sql` |
+| `00018` | #88 | `00018_staff_attendance.sql` |
+| `00019` | #91 | `00019_staff_notification_preferences.sql` |
+| `00020` | #86 | `00020_menu_cost_target.sql` |
 
 These feature migrations modify independent parts of the schema. This order
 provides unique, increasing migration versions; it does not imply that one
