@@ -21,3 +21,8 @@ Database timestamps are `TIMESTAMPTZ` instants (UTC). The UI formats dates and t
 ## Access boundaries
 
 Staff API requests are scoped to the authenticated membership and restaurant. Staff can view and record their own attendance. Owners and managers can view and correct records for their active restaurant. Database read policies mirror those boundaries; writes are performed through the server-side API after role checks.
+
+## Database deployment
+
+Apply `supabase/migrations/00018_staff_attendance.sql` after the existing
+main-branch migrations and before deploying the attendance application code.
