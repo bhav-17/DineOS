@@ -155,7 +155,7 @@ BEGIN
   WHERE restaurant_id = p_restaurant_id
     AND table_session_id = p_session_id
     AND status <> 'CANCELLED'
-    AND (status NOT IN ('COMPLETED') OR payment_status <> 'SUCCESS');
+    AND (status NOT IN ('SERVED', 'COMPLETED') OR payment_status <> 'SUCCESS');
 
   IF v_unpaid_count > 0 THEN
     RAISE EXCEPTION 'Cannot detach table while the combined session has active or unpaid orders.';
@@ -211,3 +211,29 @@ REVOKE ALL ON FUNCTION public.rpc_release_session_tables(UUID, UUID, UUID) FROM 
 GRANT EXECUTE ON FUNCTION public.rpc_attach_table_to_session(UUID, UUID, UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rpc_detach_table_from_session(UUID, UUID, UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rpc_release_session_tables(UUID, UUID, UUID) TO service_role;
+
+-- Atomic trigger: release all linked tables in the same transaction when a session closes
+CREATE OR REPLACE FUNCTION public.trg_release_session_tables_on_close()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF NEW.status = 'CLOSED' AND OLD.status = 'ACTIVE' THEN
+    UPDATE public.table_session_tables
+    SET detached_at = COALESCE(NEW.closed_at, now()),
+        detached_by = NEW.closed_by
+    WHERE restaurant_id = NEW.restaurant_id
+      AND table_session_id = NEW.id
+      AND detached_at IS NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_table_sessions_release_tables ON public.table_sessions;
+CREATE TRIGGER trg_table_sessions_release_tables
+  AFTER UPDATE OF status ON public.table_sessions
+  FOR EACH ROW
+  EXECUTE FUNCTION public.trg_release_session_tables_on_close();

@@ -25,13 +25,18 @@ const managerActor: ActiveMembershipContext = {
   userId: '11111111-1111-4111-8111-111111111111',
   memberId: '22222222-2222-4222-8222-222222222222',
   restaurantId: '33333333-3333-4333-8333-333333333333',
+  restaurantSlug: 'spice-bistro',
+  restaurantName: 'Spice Bistro',
+  fullName: 'Test Manager',
+  email: 'manager@spicebistro.test',
   role: 'MANAGER',
-  permissions: [],
+  permissions: ['TABLES_MANAGE'],
 };
 
 const kitchenActor: ActiveMembershipContext = {
   ...managerActor,
   role: 'KITCHEN',
+  permissions: [],
 };
 
 describe('Multi-Table Dining Sessions (#121)', () => {

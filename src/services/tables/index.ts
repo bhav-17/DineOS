@@ -662,12 +662,7 @@ export async function attachTableToSession(
   sessionId: string,
   rawInput: unknown
 ) {
-  if (
-    !hasPermission(actor.role, actor.permissions, PERMISSIONS.TABLES_MANAGE) &&
-    actor.role !== 'MANAGER' &&
-    actor.role !== 'OWNER' &&
-    actor.role !== 'WAITER'
-  ) {
+  if (!hasPermission(actor.role, actor.permissions, PERMISSIONS.TABLES_MANAGE)) {
     throw new DomainError('Missing permission to combine restaurant tables.', 403);
   }
 
@@ -700,12 +695,7 @@ export async function detachTableFromSession(
   sessionId: string,
   tableId: string
 ) {
-  if (
-    !hasPermission(actor.role, actor.permissions, PERMISSIONS.TABLES_MANAGE) &&
-    actor.role !== 'MANAGER' &&
-    actor.role !== 'OWNER' &&
-    actor.role !== 'WAITER'
-  ) {
+  if (!hasPermission(actor.role, actor.permissions, PERMISSIONS.TABLES_MANAGE)) {
     throw new DomainError('Missing permission to detach restaurant tables.', 403);
   }
 

@@ -304,7 +304,7 @@ export default function AdminTablesPage() {
                         Close session
                       </Button>
                       {active.linkedTables && active.linkedTables.length > 1 && (
-                        <Badge variant="info">
+                        <Badge tone="blue">
                           Combined: {active.linkedTables.map((lt) => lt.tableNumber).join(' + ')}
                         </Badge>
                       )}
