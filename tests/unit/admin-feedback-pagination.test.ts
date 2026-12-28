@@ -122,9 +122,9 @@ describe('Admin Feedback Pagination & Complete Analytics (#138)', () => {
       pages++;
       // Analytics must reflect all 160 records on every page, not just the 50-row page
       expect(res.analytics.count).toBe(160);
-      expect(res.analytics.complaintCount).toBe(10);
+      expect(res.analytics.complaintsCount).toBe(10);
       // (150 * 5 + 10 * 1) / 160 = 760 / 160 = 4.75
-      expect(res.analytics.avgOverall).toBe(4.75);
+      expect(res.analytics.averageOverall).toBe(4.75);
 
       for (const f of res.feedback) {
         seenIds.push(f.id);
@@ -141,8 +141,8 @@ describe('Admin Feedback Pagination & Complete Analytics (#138)', () => {
   it('applies complaintsOnly filter consistently to both feedback and analytics', async () => {
     const res = await listAdminFeedback(restaurantId, { complaintsOnly: true, limit: 25 });
     expect(res.analytics.count).toBe(10);
-    expect(res.analytics.complaintCount).toBe(10);
-    expect(res.analytics.avgOverall).toBe(1);
+    expect(res.analytics.complaintsCount).toBe(10);
+    expect(res.analytics.averageOverall).toBe(1);
     expect(res.feedback).toHaveLength(10);
     expect(res.pagination.hasMore).toBe(false);
   });
