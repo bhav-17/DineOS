@@ -77,7 +77,7 @@ vi.mock('@/lib/db', async (importOriginal) => {
             insert: (payload: Record<string, unknown>) => ({
               select: () => ({
                 single: async () => {
-                  const row = {
+                  const row: Record<string, unknown> = {
                     id: '66666666-6666-4666-8666-666666666666',
                     edit_count: 0,
                     alert_retry_count: 0,
