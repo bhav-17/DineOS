@@ -25,7 +25,10 @@ export async function GET(request: Request) {
     const pageSize = Math.min(100, Math.max(10, Number(url.searchParams.get('pageSize') || 25)));
 
     const db = requireSupabaseDb();
-    let query = db.from('orders').select('*').eq('restaurant_id', actor.restaurantId);
+    let query = db
+      .from('orders')
+      .select('*', { count: 'exact' })
+      .eq('restaurant_id', actor.restaurantId);
 
     if (status !== 'ALL') {
       query = query.eq('status', status);
@@ -45,10 +48,41 @@ export async function GET(request: Request) {
       }
     }
 
-    const orderRowsRaw = unwrapList(
-      await query.order('created_at', { ascending: false }).limit(250).returns<DbOrderRow[]>(),
-      'adminOrdersList'
-    );
+    if (search) {
+      const tableRows = unwrapList(
+        await db
+          .from('restaurant_tables')
+          .select('id')
+          .eq('restaurant_id', actor.restaurantId)
+          .ilike('table_number', `%${search}%`)
+          .returns<Array<Pick<DbRestaurantTableRow, 'id'>>>(),
+        'adminOrdersSearchTables'
+      );
+      const tableIds = tableRows.map((table) => table.id);
+      const searchClauses: string[] = [];
+
+      if (/^\d+$/.test(search)) {
+        searchClauses.push(`order_number.eq.${search}`);
+      }
+      if (tableIds.length > 0) {
+        searchClauses.push(`table_id.in.(${tableIds.join(',')})`);
+      }
+
+      if (searchClauses.length > 0) {
+        query = query.or(searchClauses.join(','));
+      } else {
+        query = query.eq('id', '00000000-0000-0000-0000-000000000000');
+      }
+    }
+
+    const fromRow = (page - 1) * pageSize;
+    const orderResult = await query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(fromRow, fromRow + pageSize - 1)
+      .returns<DbOrderRow[]>();
+    const orderRowsRaw = unwrapList(orderResult, 'adminOrdersList');
+    const total = orderResult.count ?? 0;
     const orderRows = orderRowsRaw.map(mapOrder);
 
     const allOrderIds = orderRows.map((o) => o.id);
@@ -103,16 +137,7 @@ export async function GET(request: Request) {
       };
     });
 
-    const filtered = search
-      ? combined.filter(
-          (r) =>
-            String(r.orderNumber).includes(search) ||
-            (r.tableNumber || '').toLowerCase().includes(search)
-        )
-      : combined;
-
-    const total = filtered.length;
-    const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+    const paged = combined;
 
     const pagedIds = paged.map((o) => o.id);
     const itemRows =

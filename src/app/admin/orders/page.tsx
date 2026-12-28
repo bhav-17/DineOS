@@ -39,12 +39,20 @@ export default function AdminOrdersPage() {
   const [status, setStatus] = useState('ALL');
   const [paymentStatus, setPaymentStatus] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<AdminOrderRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const pageSize = 25;
 
   const loadOrders = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ status, paymentStatus, search });
+      const params = new URLSearchParams({
+        status,
+        paymentStatus,
+        search,
+        page: String(page),
+        pageSize: String(pageSize),
+      });
       const res = await fetch(`/api/admin/orders?${params.toString()}`, { cache: 'no-store' });
       const json = await res.json();
       if (res.ok) {
@@ -54,7 +62,7 @@ export default function AdminOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [paymentStatus, search, status]);
+  }, [page, paymentStatus, search, status]);
 
   useEffect(() => {
     const t = setTimeout(() => void loadOrders(), 0);
@@ -119,11 +127,21 @@ export default function AdminOrdersPage() {
           type="search"
           aria-label="Search by order number or table"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
           placeholder="Order # or Table..."
           className="h-10 rounded-lg border border-[#171717]/15 px-3 text-sm"
         />
-        <Select aria-label="Order status filter" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <Select
+          aria-label="Order status filter"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            setPage(1);
+          }}
+        >
           <option value="ALL">All order statuses</option>
           <option value="PLACED">Placed</option>
           <option value="ACCEPTED">Accepted</option>
@@ -136,7 +154,10 @@ export default function AdminOrdersPage() {
         <Select
           aria-label="Payment status filter"
           value={paymentStatus}
-          onChange={(e) => setPaymentStatus(e.target.value)}
+          onChange={(e) => {
+            setPaymentStatus(e.target.value);
+            setPage(1);
+          }}
         >
           <option value="ALL">All payment states</option>
           <option value="PENDING">Pending</option>
@@ -221,6 +242,32 @@ export default function AdminOrdersPage() {
             </table>
           </div>
         </Card>
+      )}
+
+      {total > pageSize && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-[#525252]" aria-live="polite">
+            Page {page} of {Math.ceil(total / pageSize)}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page >= Math.ceil(total / pageSize)}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              Next
+            </Button>
+          </div>
+        </div>
       )}
 
       <Modal
