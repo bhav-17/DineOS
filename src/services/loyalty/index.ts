@@ -39,7 +39,7 @@ export async function upsertLoyaltyProgram(
   if (membership.restaurantId !== restaurantId) {
     throw new DomainError('You cannot modify another restaurant loyalty programme.', 403);
   }
-  if (!hasPermission(membership.role, PERMISSIONS.SETTINGS_UPDATE_CORE) && membership.role !== 'MANAGER') {
+  if (!hasPermission(membership.role, membership.permissions, PERMISSIONS.SETTINGS_MANAGE) && membership.role !== 'MANAGER') {
     throw new DomainError('Only restaurant owners or managers can configure the loyalty programme.', 403);
   }
 

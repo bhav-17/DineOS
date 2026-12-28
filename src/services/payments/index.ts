@@ -949,7 +949,7 @@ async function syncLoyaltyForOrderPayment(orderId: string, paymentId: string | n
   );
   if (!orderRow || !orderRow.customer_id) return;
 
-  if (orderRow.payment_status === 'PAID' && orderRow.status !== 'CANCELLED') {
+  if (orderRow.payment_status === 'SUCCESS' && orderRow.status !== 'CANCELLED') {
     await earnLoyaltyPointsForOrder({
       restaurantId: orderRow.restaurant_id,
       customerId: orderRow.customer_id,

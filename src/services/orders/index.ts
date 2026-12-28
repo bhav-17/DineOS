@@ -1139,7 +1139,7 @@ export async function confirmCashPayment(
     console.error('[Receipt update on cash confirm]', e)
   );
 
-  if (result.order.paymentStatus === 'PAID') {
+  if (result.order.paymentStatus === 'SUCCESS') {
     await earnLoyaltyPointsForOrder({
       restaurantId: result.order.restaurantId,
       customerId: result.order.customerId,

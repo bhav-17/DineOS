@@ -36,7 +36,6 @@ export function CustomerLoyaltyCard() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     fetch(`/api/customer/loyalty?page=${page}&pageSize=10`, { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json();
@@ -137,7 +136,7 @@ export function CustomerLoyaltyCard() {
           <div className="flex gap-2">
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               size="sm"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
@@ -146,7 +145,7 @@ export function CustomerLoyaltyCard() {
             </Button>
             <Button
               type="button"
-              variant="secondary"
+              variant="outline"
               size="sm"
               disabled={page >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
