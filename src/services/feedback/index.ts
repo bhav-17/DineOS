@@ -272,23 +272,26 @@ async function attemptComplaintAlertCreation(
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message.slice(0, 500) : 'Alert creation failed';
     const nextRetryCount = (feedback.alertRetryCount ?? 0) + 1;
-    const updated = unwrapMaybe(
-      await db
-        .from('feedback')
-        .update({
-          alert_status: 'FAILED',
-          alert_retry_count: nextRetryCount,
-          alert_last_attempt_at: now,
-          alert_last_error: errorMessage,
-        })
-        .eq('id', feedback.id)
-        .select('*')
-        .maybeSingle<DbFeedbackRow>(),
-      'markFeedbackAlertFailed'
-    );
-    return updated
-      ? mapFeedback(updated)
-      : { ...feedback, alertStatus: 'FAILED' as const, alertRetryCount: nextRetryCount };
+    try {
+      const updated = unwrapMaybe(
+        await db
+          .from('feedback')
+          .update({
+            alert_status: 'FAILED',
+            alert_retry_count: nextRetryCount,
+            alert_last_attempt_at: now,
+            alert_last_error: errorMessage,
+          })
+          .eq('id', feedback.id)
+          .select('*')
+          .maybeSingle<DbFeedbackRow>(),
+        'markFeedbackAlertFailed'
+      );
+      if (updated) return mapFeedback(updated);
+    } catch {
+      // Never fail the already-committed feedback submission if status update also fails
+    }
+    return { ...feedback, alertStatus: 'FAILED' as const, alertRetryCount: nextRetryCount };
   }
 }
 

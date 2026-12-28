@@ -13,3 +13,16 @@ ALTER TABLE public.feedback
 CREATE INDEX IF NOT EXISTS idx_feedback_pending_alerts
   ON public.feedback (restaurant_id, alert_status, alert_last_attempt_at)
   WHERE alert_status IN ('PENDING', 'FAILED');
+
+-- Backfill existing eligible complaint/low-rating feedback without an associated alert
+UPDATE public.feedback f
+SET alert_status = 'PENDING'
+WHERE (f.is_complaint = true OR f.overall_rating <= 2)
+  AND f.alert_status = 'NONE'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM public.alerts a
+    WHERE a.restaurant_id = f.restaurant_id
+      AND a.related_entity_type = 'feedback'
+      AND a.related_entity_id = f.id
+  );

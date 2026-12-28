@@ -39,16 +39,6 @@ import {
   type OrderStatus,
   type PaymentStatus,
 } from '@/services/orders/logic';
-import {
-  earnLoyaltyPointsForOrder,
-  getCustomerLoyaltyBalance,
-  getLoyaltyProgram,
-  redeemLoyaltyPointsForOrder,
-} from '@/services/loyalty';
-import {
-  toLoyaltyCalculationProgram,
-  validateRedemptionRequest,
-} from '@/services/loyalty/logic';
 import { ensureReceiptForOrder } from '@/services/receipts';
 import { calculateConfigurableOrderPricing } from '@/services/orders/pricing-rules';
 import { estimateOrderPreparation } from '@/services/orders/preparation-estimate';
@@ -312,32 +302,6 @@ export async function placeCustomerOrder(
     taxConfig: restaurant.taxConfig,
     customerId: dining.customerId,
   });
-
-  let loyaltyPointsToRedeem = 0;
-  let loyaltyDiscountPaise = 0;
-  if (input.redeemPoints && input.redeemPoints > 0) {
-    if (!dining.customerId) {
-      throw new DomainError('Please sign in to redeem loyalty points.', 401);
-    }
-    const [program, balance] = await Promise.all([
-      getLoyaltyProgram(restaurant.id),
-      getCustomerLoyaltyBalance(restaurant.id, dining.customerId),
-    ]);
-    const validation = validateRedemptionRequest({
-      requestedPoints: input.redeemPoints,
-      availableBalance: balance,
-      eligibleOrderTotalPaise: pricing.totalAmountPaise,
-      program: toLoyaltyCalculationProgram(program),
-    });
-    if (!validation.ok) {
-      throw new DomainError(validation.message, 400);
-    }
-    loyaltyPointsToRedeem = validation.points;
-    loyaltyDiscountPaise = validation.discountPaise;
-    pricing.discountAmountPaise += loyaltyDiscountPaise;
-    pricing.totalAmountPaise = Math.max(0, pricing.totalAmountPaise - loyaltyDiscountPaise);
-  }
-
   const initialStatus: OrderStatus = restaurant.orderingPreferences.autoAcceptOrders
     ? 'ACCEPTED'
     : 'PLACED';
@@ -391,36 +355,6 @@ export async function placeCustomerOrder(
       idempotentReplay: true,
       idempotencyKey,
     };
-  }
-
-  if (loyaltyPointsToRedeem > 0 && dining.customerId) {
-    try {
-      await redeemLoyaltyPointsForOrder({
-        restaurantId: restaurant.id,
-        customerId: dining.customerId,
-        orderId: createdOrder.id,
-        points: loyaltyPointsToRedeem,
-        idempotencyKey: `redeem:order:${createdOrder.id}`,
-        description: `Redeemed ${loyaltyPointsToRedeem} points on order #${createdOrder.orderNumber}`,
-      });
-      await db
-        .from('orders')
-        .update({
-          loyalty_points_redeemed: loyaltyPointsToRedeem,
-          loyalty_discount_paise: loyaltyDiscountPaise,
-        })
-        .eq('id', createdOrder.id)
-        .eq('restaurant_id', restaurant.id);
-      createdOrder.loyaltyPointsRedeemed = loyaltyPointsToRedeem;
-      createdOrder.loyaltyDiscountPaise = loyaltyDiscountPaise;
-    } catch (err) {
-      await db
-        .from('orders')
-        .update({ status: 'CANCELLED', payment_status: 'FAILED' })
-        .eq('id', createdOrder.id)
-        .eq('restaurant_id', restaurant.id);
-      throw err;
-    }
   }
 
   await notifyOrderCustomer(rpcRes.order);
@@ -1138,17 +1072,6 @@ export async function confirmCashPayment(
   await ensureReceiptForOrder(result.order.id).catch((e) =>
     console.error('[Receipt update on cash confirm]', e)
   );
-
-  if (result.order.paymentStatus === 'SUCCESS') {
-    await earnLoyaltyPointsForOrder({
-      restaurantId: result.order.restaurantId,
-      customerId: result.order.customerId,
-      orderId: result.order.id,
-      paymentId: result.payment.id,
-      eligibleAmountPaise: result.order.totalAmountPaise,
-      orderNumber: result.order.orderNumber,
-    }).catch((e) => console.error('[Loyalty earn on cash confirm]', e));
-  }
 
   return result;
 }

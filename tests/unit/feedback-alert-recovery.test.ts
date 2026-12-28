@@ -183,4 +183,26 @@ describe('Complaint Alert Recovery (#139)', () => {
     const rec = await recoverPendingComplaintAlerts(mocks.orderRow.restaurant_id);
     expect(rec).toEqual({ processed: 1, recovered: 1, failed: 0 });
   });
+
+  it('does not throw when alert creation fails even if status update is unavailable', async () => {
+    mocks.createOrTouchAlert.mockRejectedValueOnce(new Error('Alert DB down'));
+    const res = await submitOrUpdateFeedback(
+      {
+        orderId: mocks.orderRow.id,
+        overallRating: 1,
+        foodRating: 1,
+        serviceRating: 1,
+        waitTimeRating: 1,
+        review: 'Terrible',
+        isComplaint: true,
+      },
+      {
+        tableSessionId: mocks.orderRow.table_session_id,
+        customerId: mocks.orderRow.customer_id,
+        guestSessionId: null,
+      }
+    );
+    expect(res.id).toBeTruthy();
+    expect(res.alertStatus).toBe('FAILED');
+  });
 });
