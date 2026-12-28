@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { LogOut, User } from 'lucide-react';
+import { CustomerLoyaltyCard } from '@/components/customer/CustomerLoyaltyCard';
 import { Button, Card, Input, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { useLocale } from '@/contexts/LocaleContext';
@@ -123,6 +124,7 @@ export default function CustomerProfilePage() {
           </form>
         </Card>
       )}
+      {profile && <CustomerLoyaltyCard />}
     </div>
   );
 }

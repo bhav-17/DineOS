@@ -341,6 +341,8 @@ export interface DbOrderRow {
   special_instructions: string | null;
   idempotency_key?: string | null;
   pricing_snapshot?: Record<string, unknown>;
+  loyalty_points_redeemed?: number;
+  loyalty_discount_paise?: number;
   inventory_deducted_at: string | null;
   inventory_restored_at: string | null;
   created_at: string;
@@ -809,6 +811,8 @@ export interface OrderModel {
   specialInstructions: string | null;
   idempotencyKey?: string | null;
   pricingSnapshot?: Record<string, unknown>;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountPaise?: number;
   inventoryDeductedAt: string | null;
   inventoryRestoredAt: string | null;
   createdAt: string;
@@ -1074,5 +1078,63 @@ export interface GameMoveModel {
   playerId: string;
   moveNumber: number;
   movePayload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export type LoyaltyTransactionType = 'earn' | 'redeem' | 'adjustment' | 'refund_reversal';
+
+export interface DbLoyaltyProgramRow {
+  id: string;
+  restaurant_id: string;
+  is_enabled: boolean;
+  points_per_unit: number;
+  currency_unit_paise: number;
+  min_order_paise: number;
+  point_value_paise: number;
+  min_redeem_points: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LoyaltyProgramModel {
+  id: string;
+  restaurantId: string;
+  isEnabled: boolean;
+  pointsPerUnit: number;
+  currencyUnitPaise: number;
+  minOrderPaise: number;
+  pointValuePaise: number;
+  minRedeemPoints: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DbLoyaltyLedgerRow {
+  id: string;
+  restaurant_id: string;
+  customer_id: string;
+  order_id: string | null;
+  payment_id: string | null;
+  payment_refund_id: string | null;
+  transaction_type: LoyaltyTransactionType;
+  points_delta: number;
+  idempotency_key: string | null;
+  description: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface LoyaltyLedgerEntryModel {
+  id: string;
+  restaurantId: string;
+  customerId: string;
+  orderId: string | null;
+  paymentId: string | null;
+  paymentRefundId: string | null;
+  transactionType: LoyaltyTransactionType;
+  pointsDelta: number;
+  idempotencyKey: string | null;
+  description: string;
+  createdBy: string | null;
   createdAt: string;
 }

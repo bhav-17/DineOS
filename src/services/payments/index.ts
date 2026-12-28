@@ -36,6 +36,7 @@ import {
   findRazorpayRefund,
   mapRazorpayRefundStatus,
 } from '@/services/payments/razorpay-refunds';
+import { earnLoyaltyPointsForOrder, reverseLoyaltyPointsForRefund } from '@/services/loyalty';
 import { ensureReceiptForOrder } from '@/services/receipts';
 import type {
   DbBillSplitRow,
@@ -528,6 +529,9 @@ export async function verifyAndCaptureRazorpayPayment(
   await ensureReceiptForOrder(result.payment.orderId).catch((e) =>
     console.error('[Receipt update after Razorpay verify]', e)
   );
+  await syncLoyaltyForOrderPayment(result.payment.orderId, result.payment.id).catch((e) =>
+    console.error('[Loyalty earn after Razorpay verify]', e)
+  );
   await alertFailedRefunds(rpcRes.failedRefunds).catch((e) =>
     console.error('[Refund alert after Razorpay verify]', e)
   );
@@ -622,6 +626,9 @@ export async function processRazorpayWebhook(
     await ensureReceiptForOrder(outcome.orderId).catch((e) =>
       console.error('[Receipt update after webhook]', e)
     );
+    await syncLoyaltyForOrderPayment(outcome.orderId, null).catch((e) =>
+      console.error('[Loyalty earn after webhook]', e)
+    );
     await alertFailedRefunds(outcome.failedRefunds);
   }
 
@@ -710,6 +717,9 @@ export async function confirmSplitParticipantCash(
 
   await ensureReceiptForOrder(res.orderId).catch((e) =>
     console.error('[Receipt update after split cash]', e)
+  );
+  await syncLoyaltyForOrderPayment(res.orderId, res.payment.id).catch((e) =>
+    console.error('[Loyalty earn after split cash]', e)
   );
 
   return res;
@@ -929,4 +939,49 @@ export async function refundPaymentRecord(
   }
 
   return { payment: await findPayment(), refund };
+}
+
+async function syncLoyaltyForOrderPayment(orderId: string, paymentId: string | null) {
+  const db = requireSupabaseDb();
+  const orderRow = unwrapMaybe(
+    await db.from('orders').select('*').eq('id', orderId).maybeSingle<DbOrderRow>(),
+    'syncLoyaltyForOrderPaymentOrder'
+  );
+  if (!orderRow || !orderRow.customer_id) return;
+
+  if (orderRow.payment_status === 'PAID' && orderRow.status !== 'CANCELLED') {
+    await earnLoyaltyPointsForOrder({
+      restaurantId: orderRow.restaurant_id,
+      customerId: orderRow.customer_id,
+      orderId: orderRow.id,
+      paymentId,
+      eligibleAmountPaise: Number(orderRow.total_amount_paise),
+      orderNumber: Number(orderRow.order_number),
+    });
+    return;
+  }
+
+  if (orderRow.payment_status === 'REFUNDED' || orderRow.payment_status === 'PARTIALLY_REFUNDED') {
+    const refunds = unwrapList(
+      await db
+        .from('payment_refunds')
+        .select('id, amount_paise, status')
+        .eq('order_id', orderRow.id)
+        .eq('status', 'PROCESSED')
+        .returns<Array<{ id: string; amount_paise: number; status: string }>>(),
+      'syncLoyaltyForOrderPaymentRefunds'
+    );
+    const totalRefundedPaise = refunds.reduce((sum, r) => sum + Number(r.amount_paise), 0);
+    if (totalRefundedPaise > 0) {
+      await reverseLoyaltyPointsForRefund({
+        restaurantId: orderRow.restaurant_id,
+        customerId: orderRow.customer_id,
+        orderId: orderRow.id,
+        paymentRefundId: refunds[refunds.length - 1]?.id ?? null,
+        refundedAmountPaise: totalRefundedPaise,
+        orderTotalPaise: Number(orderRow.total_amount_paise),
+        orderNumber: Number(orderRow.order_number),
+      });
+    }
+  }
 }

@@ -204,6 +204,16 @@ export const placeOrderSchema = z.object({
   specialInstructions: z.string().trim().max(500).optional(),
   paymentMethod: z.enum(['CASH', 'UPI']).default('CASH'),
   idempotencyKey: idempotencyKeySchema.optional(),
+  redeemPoints: z.coerce.number().int().min(0).max(1000000).optional(),
+});
+
+export const loyaltyProgramConfigSchema = z.object({
+  isEnabled: z.boolean(),
+  pointsPerUnit: z.coerce.number().int().min(1, 'Points per unit must be at least 1').max(1000),
+  currencyUnitPaise: z.coerce.number().int().min(100, 'Currency unit must be at least ₹1 (100 paise)').max(10000000),
+  minOrderPaise: z.coerce.number().int().min(0, 'Minimum order cannot be negative').max(10000000),
+  pointValuePaise: z.coerce.number().int().min(1, 'Point value must be at least 1 paisa').max(100000),
+  minRedeemPoints: z.coerce.number().int().min(1, 'Minimum redeem points must be at least 1').max(1000000),
 });
 
 export const updateOrderStatusSchema = z.object({

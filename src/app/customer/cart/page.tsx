@@ -53,6 +53,25 @@ function clearPendingSubmissionKey(sessionId: string): void {
 export default function CustomerCartPage() {
   const router = useRouter();
   const { items, updateQuantity, removeItem, clearCart, subtotalPaise } = useCart();
+  const [loyaltyInfo, setLoyaltyInfo] = useState<{
+    balance: number;
+    program: { isEnabled: boolean; pointValuePaise: number; minRedeemPoints: number };
+  } | null>(null);
+  const [redeemPoints, setRedeemPoints] = useState(0);
+
+  useEffect(() => {
+    fetch('/api/customer/loyalty?pageSize=1', { cache: 'no-store' })
+      .then(async (res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.program) {
+          setLoyaltyInfo({
+            balance: Number(json.balance ?? 0),
+            program: json.program,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
   const { toast } = useToast();
   const { locale, t } = useLocale();
 
@@ -148,6 +167,7 @@ export default function CustomerCartPage() {
         })),
         specialInstructions: specialInstructions.trim() || undefined,
         paymentMethod,
+        redeemPoints: redeemPoints > 0 ? redeemPoints : undefined,
       };
       const signature = serializeCanonicalOrderPayload(payload);
       const idempotencyKey = getOrCreateSubmissionKey(sessionId, signature);
@@ -352,6 +372,48 @@ export default function CustomerCartPage() {
 
           <Card className="p-5 space-y-3">
             <h2 className="text-sm font-semibold text-[#171717]">{t('cart.billSummary')}</h2>
+            {loyaltyInfo?.program.isEnabled && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-amber-900">
+                    Loyalty Points Available: <strong>{loyaltyInfo.balance}</strong>
+                  </span>
+                  <span className="text-amber-700">
+                    Min {loyaltyInfo.program.minRedeemPoints} pts
+                  </span>
+                </div>
+                {loyaltyInfo.balance >= loyaltyInfo.program.minRedeemPoints && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={0}
+                      max={Math.min(
+                        loyaltyInfo.balance,
+                        Math.floor(pricing.totalAmountPaise / loyaltyInfo.program.pointValuePaise)
+                      )}
+                      value={redeemPoints || ''}
+                      onChange={(e) => setRedeemPoints(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+                      placeholder="Points to redeem"
+                      className="w-full rounded border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRedeemPoints(
+                          Math.min(
+                            loyaltyInfo.balance,
+                            Math.floor(pricing.totalAmountPaise / loyaltyInfo.program.pointValuePaise)
+                          )
+                        )
+                      }
+                      className="shrink-0 rounded bg-amber-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+                    >
+                      Use Max
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="space-y-2 text-xs text-[#525252]">
               <div className="flex justify-between">
                 <span>{t('cart.itemSubtotal')}</span>
