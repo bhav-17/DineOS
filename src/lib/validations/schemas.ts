@@ -476,3 +476,7 @@ export const staffAuditLogQuerySchema = z
   });
 
 export type StaffAuditLogQuery = z.infer<typeof staffAuditLogQuerySchema>;
+
+export const attachTableToSessionSchema = z.object({
+  tableId: z.string().uuid('Invalid table ID'),
+});

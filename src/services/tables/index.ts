@@ -8,13 +8,19 @@ import {
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe, unwrapVoid } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import { generateSecureToken } from '@/lib/security/crypto';
+import { PERMISSIONS, hasPermission } from '@/lib/permissions/rbac';
 import {
   mapParticipant,
   mapRestaurant,
   mapTable,
   mapTableSession,
+  mapTableSessionTable,
 } from '@/lib/supabase/mappers';
-import { createTableSchema, updateTableSchema } from '@/lib/validations/schemas';
+import {
+  attachTableToSessionSchema,
+  createTableSchema,
+  updateTableSchema,
+} from '@/lib/validations/schemas';
 import { isRestaurantOpen } from '@/services/restaurants/opening-hours';
 import type {
   DbOrderRow,
@@ -22,6 +28,7 @@ import type {
   DbRestaurantTableRow,
   DbTableSessionParticipantRow,
   DbTableSessionRow,
+  DbTableSessionTableRow,
 } from '@/types/database';
 
 export function buildTableQrUrl(appOrigin: string, restaurantSlug: string, qrToken: string): string {
@@ -56,7 +63,7 @@ export async function listTablesWithActiveSessions(restaurantId: string) {
   const activeSessions = activeSessionRows.map(mapTableSession);
   const sessionIds = activeSessions.map((s) => s.id);
 
-  const [participantRows, orderRows] =
+  const [participantRows, orderRows, linkRows] =
     sessionIds.length > 0
       ? await Promise.all([
           unwrapList(
@@ -82,16 +89,42 @@ export async function listTablesWithActiveSessions(restaurantId: string) {
               >(),
             'listSessionOrders'
           ),
+          unwrapList(
+            await db
+              .from('table_session_tables')
+              .select('*')
+              .eq('restaurant_id', restaurantId)
+              .in('table_session_id', sessionIds)
+              .is('detached_at', null)
+              .returns<DbTableSessionTableRow[]>(),
+            'listSessionTableLinks'
+          ),
         ])
-      : [[], []];
+      : [[], [], []];
+
+  const tableById = new Map(tables.map((t) => [t.id, t]));
+  const sessionById = new Map(activeSessions.map((s) => [s.id, s]));
 
   return tables.map((tbl) => {
-    const activeSession = activeSessions.find((s) => s.tableId === tbl.id) ?? null;
+    const activeLink = linkRows.find((l) => l.table_id === tbl.id) ?? null;
+    const activeSession =
+      (activeLink ? sessionById.get(activeLink.table_session_id) : null) ??
+      activeSessions.find((s) => s.tableId === tbl.id) ??
+      null;
     const sessParticipants = activeSession
       ? participantRows.filter((p) => p.table_session_id === activeSession.id)
       : [];
     const sessOrders = activeSession
       ? orderRows.filter((o) => o.table_session_id === activeSession.id)
+      : [];
+    const sessLinkedTables = activeSession
+      ? linkRows
+          .filter((l) => l.table_session_id === activeSession.id)
+          .map((l) => ({
+            ...mapTableSessionTable(l),
+            tableNumber: tableById.get(l.table_id)?.tableNumber ?? '',
+            capacity: tableById.get(l.table_id)?.capacity ?? 0,
+          }))
       : [];
 
     return {
@@ -99,6 +132,8 @@ export async function listTablesWithActiveSessions(restaurantId: string) {
       activeSession: activeSession
         ? {
             ...activeSession,
+            isPrimaryTable: activeSession.tableId === tbl.id,
+            linkedTables: sessLinkedTables,
             participantCount: sessParticipants.length,
             orderCount: sessOrders.length,
             openOrdersCount: sessOrders.filter(
@@ -357,13 +392,40 @@ export async function resolveTableQrAndJoinSession(params: {
   const identityCustomerId = params.customerId || null;
   const identityGuestId = identityCustomerId ? null : params.guestSessionId || generateSecureToken(16);
 
+  // If this physical table is linked to a combined active session, resolve to that canonical session's primary table
+  let canonicalTableId = table.id;
+  const activeLink = unwrapMaybe(
+    await db
+      .from('table_session_tables')
+      .select('table_session_id')
+      .eq('restaurant_id', restaurant.id)
+      .eq('table_id', table.id)
+      .is('detached_at', null)
+      .maybeSingle<{ table_session_id: string }>(),
+    'resolveLinkedTableSession'
+  );
+  if (activeLink) {
+    const canonicalSession = unwrapMaybe(
+      await db
+        .from('table_sessions')
+        .select('table_id, status')
+        .eq('id', activeLink.table_session_id)
+        .eq('restaurant_id', restaurant.id)
+        .maybeSingle<{ table_id: string; status: string }>(),
+      'resolveCanonicalSessionTable'
+    );
+    if (canonicalSession && canonicalSession.status === 'ACTIVE') {
+      canonicalTableId = canonicalSession.table_id;
+    }
+  }
+
   const txResult = unwrapData<{
     session: DbTableSessionRow;
     participant: DbTableSessionParticipantRow;
   }>(
     await db.rpc('rpc_resolve_table_qr_session', {
       p_restaurant_id: restaurant.id,
-      p_table_id: table.id,
+      p_table_id: canonicalTableId,
       p_customer_id: identityCustomerId,
       p_guest_session_id: identityGuestId,
       p_display_name: params.displayName || 'Diner',
@@ -456,6 +518,12 @@ export async function closeTableSession(
     }),
     'rpc_close_table_session'
   );
+
+  await db.rpc('rpc_release_session_tables', {
+    p_restaurant_id: actor.restaurantId,
+    p_session_id: sessionId,
+    p_actor_user_id: actor.userId,
+  });
 
   return mapTableSession(closedRow);
 }
@@ -560,4 +628,102 @@ export async function getValidatedDiningContext() {
     customerId: cookie.customerId,
     guestSessionId: cookie.guestSessionId,
   };
+}
+
+export async function listSessionLinkedTables(restaurantId: string, sessionId: string) {
+  const db = requireSupabaseDb();
+  const rows = unwrapList(
+    await db
+      .from('table_session_tables')
+      .select('*, restaurant_tables(id, table_number, capacity)')
+      .eq('restaurant_id', restaurantId)
+      .eq('table_session_id', sessionId)
+      .is('detached_at', null)
+      .order('assigned_at', { ascending: true })
+      .returns<
+        Array<
+          DbTableSessionTableRow & {
+            restaurant_tables: { id: string; table_number: string; capacity: number } | null;
+          }
+        >
+      >(),
+    'listSessionLinkedTables'
+  );
+
+  return rows.map((row) => ({
+    ...mapTableSessionTable(row),
+    tableNumber: row.restaurant_tables?.table_number ?? '',
+    capacity: Number(row.restaurant_tables?.capacity ?? 0),
+  }));
+}
+
+export async function attachTableToSession(
+  actor: ActiveMembershipContext,
+  sessionId: string,
+  rawInput: unknown
+) {
+  if (
+    !hasPermission(actor.role, actor.permissions, PERMISSIONS.TABLES_MANAGE) &&
+    actor.role !== 'MANAGER' &&
+    actor.role !== 'OWNER' &&
+    actor.role !== 'WAITER'
+  ) {
+    throw new DomainError('Missing permission to combine restaurant tables.', 403);
+  }
+
+  const parsed = attachTableToSessionSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new DomainError(parsed.error.issues[0]?.message || 'Invalid table attachment input', 400);
+  }
+
+  const db = requireSupabaseDb();
+  const { data, error } = await db.rpc('rpc_attach_table_to_session', {
+    p_restaurant_id: actor.restaurantId,
+    p_session_id: sessionId,
+    p_table_id: parsed.data.tableId,
+    p_actor_user_id: actor.userId,
+  });
+
+  if (error) {
+    const msg = error.message || 'Unable to attach table to session';
+    if (msg.toLowerCase().includes('unique') || msg.toLowerCase().includes('occupied')) {
+      throw new DomainError('Table is already occupied by an active dining session.', 409);
+    }
+    throw new DomainError(msg, 400);
+  }
+
+  return mapTableSessionTable(data as DbTableSessionTableRow);
+}
+
+export async function detachTableFromSession(
+  actor: ActiveMembershipContext,
+  sessionId: string,
+  tableId: string
+) {
+  if (
+    !hasPermission(actor.role, actor.permissions, PERMISSIONS.TABLES_MANAGE) &&
+    actor.role !== 'MANAGER' &&
+    actor.role !== 'OWNER' &&
+    actor.role !== 'WAITER'
+  ) {
+    throw new DomainError('Missing permission to detach restaurant tables.', 403);
+  }
+
+  const db = requireSupabaseDb();
+  const { data, error } = await db.rpc('rpc_detach_table_from_session', {
+    p_restaurant_id: actor.restaurantId,
+    p_session_id: sessionId,
+    p_table_id: tableId,
+    p_actor_user_id: actor.userId,
+  });
+
+  if (error) {
+    const msg = error.message || 'Unable to detach table from session';
+    if (msg.toLowerCase().includes('unpaid') || msg.toLowerCase().includes('primary')) {
+      throw new DomainError(msg, 409);
+    }
+    throw new DomainError(msg, 400);
+  }
+
+  return mapTableSessionTable(data as DbTableSessionTableRow);
 }

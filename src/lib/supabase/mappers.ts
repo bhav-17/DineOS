@@ -483,6 +483,11 @@ export function mapFeedback(row: DbFeedbackRow): FeedbackModel {
     review: row.review,
     isComplaint: row.is_complaint,
     editCount: Number(row.edit_count ?? 0),
+    alertStatus: row.alert_status ?? 'NONE',
+    alertRetryCount: Number(row.alert_retry_count ?? 0),
+    alertLastAttemptAt: row.alert_last_attempt_at ?? null,
+    alertCompletedAt: row.alert_completed_at ?? null,
+    alertLastError: row.alert_last_error ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

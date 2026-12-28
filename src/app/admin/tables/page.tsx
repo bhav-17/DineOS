@@ -16,6 +16,14 @@ interface TableRow {
   activeSession: {
     id: string;
     openedAt: string;
+    isPrimaryTable?: boolean;
+    linkedTables?: Array<{
+      id: string;
+      tableId: string;
+      tableNumber: string;
+      capacity: number;
+      isPrimary: boolean;
+    }>;
     participantCount: number;
     orderCount: number;
     openOrdersCount: number;
@@ -139,6 +147,35 @@ export default function AdminTablesPage() {
       return;
     }
     toast({ title: 'Table session closed', kind: 'success' });
+    await loadTables();
+  };
+
+  const handleAttachTable = async (sessionId: string, targetTableId: string) => {
+    if (!targetTableId) return;
+    const res = await fetch(`/api/table-sessions/${sessionId}/tables`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tableId: targetTableId }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      toast({ title: json.error || 'Cannot combine table', kind: 'error' });
+      return;
+    }
+    toast({ title: 'Table combined into session', kind: 'success' });
+    await loadTables();
+  };
+
+  const handleDetachTable = async (sessionId: string, targetTableId: string) => {
+    const res = await fetch(`/api/table-sessions/${sessionId}/tables/${targetTableId}`, {
+      method: 'DELETE',
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      toast({ title: json.error || 'Cannot detach table', kind: 'error' });
+      return;
+    }
+    toast({ title: 'Table detached from session', kind: 'success' });
     await loadTables();
   };
 
@@ -266,6 +303,40 @@ export default function AdminTablesPage() {
                         <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
                         Close session
                       </Button>
+                      {active.linkedTables && active.linkedTables.length > 1 && (
+                        <Badge variant="info">
+                          Combined: {active.linkedTables.map((lt) => lt.tableNumber).join(' + ')}
+                        </Badge>
+                      )}
+                      {active.isPrimaryTable === false && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleDetachTable(active.id, t.id)}
+                        >
+                          Detach
+                        </Button>
+                      )}
+                      {freeActiveTables.length > 0 && (
+                        <select
+                          aria-label={`Combine table with ${t.tableNumber}`}
+                          defaultValue=""
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              void handleAttachTable(active.id, e.target.value);
+                              e.target.value = '';
+                            }
+                          }}
+                          className="h-8 rounded-lg border border-[#171717]/15 bg-white px-2 text-xs text-[#171717]"
+                        >
+                          <option value="">+ Combine table...</option>
+                          {freeActiveTables.map((ft) => (
+                            <option key={ft.id} value={ft.id}>
+                              {ft.tableNumber} ({ft.capacity} seats)
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {freeActiveTables.length > 0 && (
                         <Button
                           variant="outline"
