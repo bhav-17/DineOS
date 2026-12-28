@@ -170,8 +170,21 @@ export async function submitOrUpdateFeedback(
     throw new DomainError(check.reason || 'Order is not eligible for feedback.', 409);
   }
 
+  const needsAlert = input.isComplaint || input.overallRating <= 2;
+  const isIdenticalRetry =
+    Boolean(existing) &&
+    existing!.overallRating === input.overallRating &&
+    existing!.foodRating === input.foodRating &&
+    existing!.serviceRating === input.serviceRating &&
+    existing!.waitTimeRating === input.waitTimeRating &&
+    (existing!.review || null) === (input.review || null) &&
+    existing!.isComplaint === input.isComplaint;
+
   let saved;
-  if (existing) {
+  if (existing && isIdenticalRetry) {
+    // Identical retry of an already committed submission: do NOT increment edit_count
+    saved = existing;
+  } else if (existing) {
     const upd = unwrapData<DbFeedbackRow>(
       await db
         .from('feedback')
@@ -183,6 +196,7 @@ export async function submitOrUpdateFeedback(
           review: input.review || null,
           is_complaint: input.isComplaint,
           edit_count: existing.editCount + 1,
+          alert_status: needsAlert ? 'PENDING' : 'NONE',
           updated_at: new Date().toISOString(),
         })
         .eq('id', existing.id)
@@ -206,6 +220,7 @@ export async function submitOrUpdateFeedback(
           wait_time_rating: input.waitTimeRating,
           review: input.review || null,
           is_complaint: input.isComplaint,
+          alert_status: needsAlert ? 'PENDING' : 'NONE',
         })
         .select('*')
         .single<DbFeedbackRow>(),
@@ -214,20 +229,110 @@ export async function submitOrUpdateFeedback(
     saved = mapFeedback(ins);
   }
 
-  if (input.isComplaint || input.overallRating <= 2) {
-    await createOrTouchAlert({
-      restaurantId: orderRow.restaurantId,
-      type: 'CUSTOMER_FEEDBACK',
-      priority: 'HIGH',
-      title: `Low rating (${input.overallRating}/5) on Order #${orderRow.orderNumber}`,
-      description: input.review || 'Guest flagged an issue in post-meal feedback.',
-      relatedEntityType: 'feedback',
-      relatedEntityId: saved.id,
-      dedupeKey: buildAlertDedupeKey('CUSTOMER_FEEDBACK', orderRow.id),
-    });
+  if (needsAlert && saved.alertStatus !== 'COMPLETED') {
+    saved = await attemptComplaintAlertCreation(saved, orderRow.orderNumber);
   }
 
   return saved;
+}
+
+async function attemptComplaintAlertCreation(
+  feedback: ReturnType<typeof mapFeedback>,
+  orderNumber: number
+) {
+  const db = requireSupabaseDb();
+  const now = new Date().toISOString();
+  try {
+    await createOrTouchAlert({
+      restaurantId: feedback.restaurantId,
+      type: 'CUSTOMER_FEEDBACK',
+      priority: 'HIGH',
+      title: `Low rating (${feedback.overallRating}/5) on Order #${orderNumber}`,
+      description: feedback.review || 'Guest flagged an issue in post-meal feedback.',
+      relatedEntityType: 'feedback',
+      relatedEntityId: feedback.id,
+      dedupeKey: buildAlertDedupeKey('CUSTOMER_FEEDBACK', feedback.orderId),
+    });
+
+    const updated = unwrapMaybe(
+      await db
+        .from('feedback')
+        .update({
+          alert_status: 'COMPLETED',
+          alert_last_attempt_at: now,
+          alert_completed_at: now,
+          alert_last_error: null,
+        })
+        .eq('id', feedback.id)
+        .select('*')
+        .maybeSingle<DbFeedbackRow>(),
+      'markFeedbackAlertCompleted'
+    );
+    return updated ? mapFeedback(updated) : { ...feedback, alertStatus: 'COMPLETED' as const };
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message.slice(0, 500) : 'Alert creation failed';
+    const nextRetryCount = (feedback.alertRetryCount ?? 0) + 1;
+    const updated = unwrapMaybe(
+      await db
+        .from('feedback')
+        .update({
+          alert_status: 'FAILED',
+          alert_retry_count: nextRetryCount,
+          alert_last_attempt_at: now,
+          alert_last_error: errorMessage,
+        })
+        .eq('id', feedback.id)
+        .select('*')
+        .maybeSingle<DbFeedbackRow>(),
+      'markFeedbackAlertFailed'
+    );
+    return updated
+      ? mapFeedback(updated)
+      : { ...feedback, alertStatus: 'FAILED' as const, alertRetryCount: nextRetryCount };
+  }
+}
+
+export async function recoverPendingComplaintAlerts(restaurantId?: string) {
+  const db = requireSupabaseDb();
+  let query = db
+    .from('feedback')
+    .select('*')
+    .in('alert_status', ['PENDING', 'FAILED'])
+    .order('created_at', { ascending: true })
+    .limit(50);
+
+  if (restaurantId) {
+    query = query.eq('restaurant_id', restaurantId);
+  }
+
+  const pendingRows = unwrapList(
+    await query.returns<DbFeedbackRow[]>(),
+    'listPendingComplaintAlerts'
+  );
+
+  let recovered = 0;
+  let failed = 0;
+  for (const row of pendingRows) {
+    const fb = mapFeedback(row);
+    if (!fb.isComplaint && fb.overallRating > 2) continue;
+
+    const orderRow = unwrapMaybe(
+      await db
+        .from('orders')
+        .select('order_number')
+        .eq('id', fb.orderId)
+        .maybeSingle<{ order_number: number }>(),
+      'recoverAlertOrderLookup'
+    );
+    const updated = await attemptComplaintAlertCreation(fb, Number(orderRow?.order_number ?? 0));
+    if (updated.alertStatus === 'COMPLETED') {
+      recovered++;
+    } else {
+      failed++;
+    }
+  }
+
+  return { processed: pendingRows.length, recovered, failed };
 }
 
 export async function listAdminFeedback(
