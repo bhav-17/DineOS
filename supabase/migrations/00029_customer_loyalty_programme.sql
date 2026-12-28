@@ -324,6 +324,8 @@ AS $$
 DECLARE
   v_existing RECORD;
   v_balance INTEGER;
+  v_order_earned INTEGER;
+  v_order_reversed INTEGER;
   v_actual_reversal INTEGER;
   v_entry_id UUID;
 BEGIN
@@ -360,8 +362,26 @@ BEGIN
   WHERE restaurant_id = p_restaurant_id
     AND customer_id = p_customer_id;
 
-  -- Never allow balance to go negative
-  v_actual_reversal := LEAST(p_points, GREATEST(0, v_balance));
+  SELECT COALESCE(SUM(points_delta), 0)::INTEGER INTO v_order_earned
+  FROM public.loyalty_ledger
+  WHERE restaurant_id = p_restaurant_id
+    AND customer_id = p_customer_id
+    AND order_id = p_order_id
+    AND transaction_type = 'earn';
+
+  SELECT COALESCE(SUM(ABS(points_delta)), 0)::INTEGER INTO v_order_reversed
+  FROM public.loyalty_ledger
+  WHERE restaurant_id = p_restaurant_id
+    AND customer_id = p_customer_id
+    AND order_id = p_order_id
+    AND transaction_type = 'refund_reversal';
+
+  -- Never reverse more than remaining points earned on this order or available balance
+  v_actual_reversal := LEAST(
+    p_points,
+    GREATEST(0, v_order_earned - v_order_reversed),
+    GREATEST(0, v_balance)
+  );
 
   IF v_actual_reversal <= 0 THEN
     RETURN jsonb_build_object(

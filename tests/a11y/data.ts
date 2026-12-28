@@ -104,6 +104,11 @@ const table = { tableNumber: 'T2', section: 'Patio', capacity: 4, isActive: true
 export const api: Record<string, unknown> = {
   '/api/customer/context': context,
   '/api/customer/favourites': { authenticated: false, menuItemIds: [] },
+  '/api/customer/loyalty': {
+    program: { isEnabled: false, pointValuePaise: 100, minRedeemPoints: 100 },
+    balance: 0,
+    ledger: { entries: [], total: 0, page: 1, pageSize: 10 },
+  },
   '/api/customer/menu': {
     restaurant: context.dining!.restaurant,
     table: context.dining!.table,
