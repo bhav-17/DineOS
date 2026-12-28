@@ -65,12 +65,9 @@ export default function AdminFeedbackPage() {
   }, [complaintsOnly, from, to, currentCursor]);
 
   useEffect(() => {
-    setCursorStack([]);
-    setCurrentCursor(null);
-    const t = setTimeout(() => void loadFeedback(null), 0);
+    const t = setTimeout(() => void loadFeedback(), 0);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [complaintsOnly, from, to]);
+  }, [loadFeedback]);
 
   if (loading) return <Spinner label="Loading guest feedback..." />;
 
@@ -91,7 +88,11 @@ export default function AdminFeedbackPage() {
             <input
               type="checkbox"
               checked={complaintsOnly}
-              onChange={(e) => setComplaintsOnly(e.target.checked)}
+              onChange={(e) => {
+                setCursorStack([]);
+                setCurrentCursor(null);
+                setComplaintsOnly(e.target.checked);
+              }}
               className="h-4 w-4 accent-[#c2410c]"
             />
             Complaints only
@@ -100,14 +101,22 @@ export default function AdminFeedbackPage() {
             type="date"
             aria-label="From date"
             value={from}
-            onChange={(e) => setFrom(e.target.value)}
+            onChange={(e) => {
+              setCursorStack([]);
+              setCurrentCursor(null);
+              setFrom(e.target.value);
+            }}
             className="h-9 rounded-lg border border-[#171717]/15 px-2.5 text-xs"
           />
           <input
             type="date"
             aria-label="To date"
             value={to}
-            onChange={(e) => setTo(e.target.value)}
+            onChange={(e) => {
+              setCursorStack([]);
+              setCurrentCursor(null);
+              setTo(e.target.value);
+            }}
             className="h-9 rounded-lg border border-[#171717]/15 px-2.5 text-xs"
           />
           <Button size="sm" variant="outline" onClick={() => void loadFeedback()}>

@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const baseTime = new Date('2026-12-01T00:00:00.000Z').getTime();
   // 160 records: oldest 10 are 1-star complaints; newest 150 are 5-star non-complaints
+  // Records 145, 146, 147 share the exact same created_at timestamp to test ID tie-breaking
   const feedback = Array.from({ length: 160 }, (_, i) => {
     const idx = i + 1;
     const isOldComplaint = idx <= 10;
+    const tsIdx = idx >= 145 && idx <= 147 ? 145 : idx;
     return {
       id: `00000000-0000-4000-8000-${String(idx).padStart(12, '0')}`,
       restaurant_id: '22222222-2222-4222-8222-222222222222',
@@ -19,8 +21,8 @@ const mocks = vi.hoisted(() => {
       review: isOldComplaint ? 'Cold' : 'Great',
       is_complaint: isOldComplaint,
       edit_count: 0,
-      created_at: new Date(baseTime + idx * 60_000).toISOString(),
-      updated_at: new Date(baseTime + idx * 60_000).toISOString(),
+      created_at: new Date(baseTime + tsIdx * 60_000).toISOString(),
+      updated_at: new Date(baseTime + tsIdx * 60_000).toISOString(),
     };
   });
   return { feedback };
@@ -39,6 +41,8 @@ vi.mock('@/lib/db', async (importOriginal) => {
           let complaintsOnly = false;
           let orFilter: string | null = null;
           let maxRows: number | null = null;
+          let rangeFrom: number | null = null;
+          let rangeTo: number | null = null;
           const chain = {
             select: () => chain,
             eq: (col: string, val: unknown) => {
@@ -61,6 +65,11 @@ vi.mock('@/lib/db', async (importOriginal) => {
             order: () => chain,
             limit: (n: number) => {
               maxRows = n;
+              return chain;
+            },
+            range: (from: number, to: number) => {
+              rangeFrom = from;
+              rangeTo = to;
               return chain;
             },
             returns: async () => {
@@ -87,6 +96,9 @@ vi.mock('@/lib/db', async (importOriginal) => {
                 if (tDiff !== 0) return tDiff;
                 return b.id.localeCompare(a.id);
               });
+              if (rangeFrom !== null && rangeTo !== null) {
+                return { data: rows.slice(rangeFrom, rangeTo + 1), error: null };
+              }
               return { data: maxRows ? rows.slice(0, maxRows) : rows, error: null };
             },
           };
@@ -145,5 +157,24 @@ describe('Admin Feedback Pagination & Complete Analytics (#138)', () => {
     expect(res.analytics.averageOverall).toBe(1);
     expect(res.feedback).toHaveLength(10);
     expect(res.pagination.hasMore).toBe(false);
+  });
+
+  it('includes full end-date calendar day in UTC and returns empty state when no records match', async () => {
+    const inRange = await listAdminFeedback(restaurantId, {
+      from: '2026-12-01',
+      to: '2026-12-01',
+      limit: 25,
+    });
+    expect(inRange.analytics.count).toBe(160);
+
+    const empty = await listAdminFeedback(restaurantId, {
+      from: '2026-12-10',
+      to: '2026-12-11',
+      limit: 25,
+    });
+    expect(empty.analytics.count).toBe(0);
+    expect(empty.feedback).toHaveLength(0);
+    expect(empty.pagination.hasMore).toBe(false);
+    expect(empty.pagination.nextCursor).toBeNull();
   });
 });
