@@ -3,8 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Clock, Flame, Heart, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { Clock, Flame, Heart, Info, Minus, Plus, Search, ShoppingBag, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import {
+  AllergenDisclaimerBanner,
+  AllergenSummary,
+  DietaryTagBadges,
+} from '@/components/shared/AllergenSummary';
 import { Badge, Button, Card, EmptyState, Modal, Spinner } from '@/components/ui/primitives';
+import type { AllergenDeclaration, DietaryTagCode } from '@/services/menu/allergens';
 import {
   AVAILABILITY_FILTER_OPTIONS,
   countActiveMenuFilters,
@@ -56,6 +62,8 @@ interface MenuItemRow {
   pricePaise: number;
   imageUrl: string | null;
   dietaryType: 'VEG' | 'NON_VEG' | 'EGG' | 'VEGAN';
+  dietaryTags?: DietaryTagCode[];
+  allergenDeclaration?: AllergenDeclaration | null;
   prepTimeMinutes: number;
   isAvailable: boolean;
   availabilityReason?: 'AVAILABLE' | 'ARCHIVED' | 'MANUALLY_DISABLED' | 'OUTSIDE_SCHEDULE' | 'INVALID_SCHEDULE';
@@ -185,8 +193,9 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   };
 
 
-  // Customization modal state
+  // Customization & details modal state
   const [customTarget, setCustomTarget] = useState<MenuItemRow | null>(null);
+  const [detailTarget, setDetailTarget] = useState<MenuItemRow | null>(null);
   const [selectedCustomIds, setSelectedCustomIds] = useState<string[]>([]);
   const [customQty, setCustomQty] = useState(1);
   const [customNotes, setCustomNotes] = useState('');
@@ -467,6 +476,8 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
         </p>
       )}
       {/* Search & Filters */}
+      <AllergenDisclaimerBanner />
+
       <section aria-label="Search and filter menu">
         <Card className="p-4 space-y-3">
           <div className="flex items-center gap-2">
@@ -925,6 +936,18 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                         <Badge tone="red">{item.availabilityReason === 'OUTSIDE_SCHEDULE' ? 'Outside serving hours' : item.availabilityReason === 'INVALID_SCHEDULE' ? 'Schedule unavailable' : t('menu.outOfStock')}</Badge>
                       )}
                     </div>
+
+                    <DietaryTagBadges tags={item.dietaryTags} />
+                    <AllergenSummary declaration={item.allergenDeclaration} variant="compact" />
+
+                    <button
+                      type="button"
+                      onClick={() => setDetailTarget(item)}
+                      className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-[#525252] underline underline-offset-2 hover:text-[#171717] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c2410c]/40"
+                    >
+                      <Info aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      <span>Dish details &amp; allergens</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1042,6 +1065,10 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       >
         {customTarget && (
           <div className="space-y-5">
+            <div className="space-y-2">
+              <DietaryTagBadges tags={customTarget.dietaryTags} />
+              <AllergenSummary declaration={customTarget.allergenDeclaration} variant="detailed" />
+            </div>
             {customError && (
               <p ref={customErrorRef} tabIndex={-1} role="alert" id="customer-customization-error" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                 {customError}
@@ -1153,6 +1180,65 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
               <Button onClick={handleAddCustomized} className="flex-1 min-h-11">
                 {t('menu.add')} · {formatINR(customUnitPricePaise * customQty)}
               </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Dish Details & Allergen Declaration Modal */}
+      <Modal
+        isOpen={Boolean(detailTarget)}
+        onClose={() => setDetailTarget(null)}
+        title={detailTarget ? localizedField(detailTarget.name, detailTarget.translations, locale, 'name') : 'Dish details'}
+        description={
+          detailTarget
+            ? localizedField(detailTarget.description, detailTarget.translations, locale, 'description') ||
+              'Restaurant-provided dish and allergen details.'
+            : undefined
+        }
+      >
+        {detailTarget && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <DietaryMark type={detailTarget.dietaryType} />
+                <span className="text-xs font-medium text-[#525252]">
+                  {detailTarget.dietaryType.replace('_', '-')} · {t('menu.prepMinutes', { minutes: detailTarget.prepTimeMinutes })}
+                </span>
+              </div>
+              <span className="font-mono text-sm font-semibold tabular-nums text-[#171717]">
+                {formatINR(detailTarget.pricePaise)}
+              </span>
+            </div>
+
+            <DietaryTagBadges tags={detailTarget.dietaryTags} />
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[#525252]">
+                Allergen declaration
+              </h3>
+              <AllergenSummary declaration={detailTarget.allergenDeclaration} variant="detailed" />
+            </div>
+
+            <AllergenDisclaimerBanner />
+
+            <div className="flex justify-end gap-2 border-t border-[#171717]/8 pt-3">
+              <Button variant="outline" onClick={() => setDetailTarget(null)}>
+                Close
+              </Button>
+              {data.canOrder && detailTarget.isAvailable && (
+                <Button
+                  onClick={() => {
+                    const target = detailTarget;
+                    setDetailTarget(null);
+                    handleQuickAdd(target);
+                  }}
+                >
+                  {detailTarget.customizations.length > 0
+                    ? t('menu.customizeAndAdd')
+                    : t('menu.addToCart')}
+                </Button>
+              )}
             </div>
           </div>
         )}

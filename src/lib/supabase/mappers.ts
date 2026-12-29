@@ -215,6 +215,8 @@ export function mapMenuItem(row: DbMenuItemRow): MenuItemModel {
     pricePaise: Number(row.price_paise),
     imageUrl: row.image_url,
     dietaryType: row.dietary_type,
+    dietaryTags: Array.isArray(row.dietary_tags) ? row.dietary_tags : [],
+    allergenDeclaration: row.allergen_declaration ?? null,
     prepTimeMinutes: Number(row.prep_time_minutes ?? 15),
     availabilityWindows: row.availability_windows ?? null,
     isAvailable: row.is_available,

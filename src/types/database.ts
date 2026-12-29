@@ -1,4 +1,5 @@
 import type { LanguageConfig, MenuTranslations } from '@/lib/i18n/locales';
+import type { AllergenDeclaration, DietaryTagCode } from '@/services/menu/allergens';
 import type { AvailabilityWindow, MenuAvailabilityReason } from '@/services/menu/availability';
 import type { StocktakeStatus } from '@/services/inventory/stocktake-logic';
 import type { SupportCategory, SupportEventKind, SupportStatus } from '@/services/support/logic';
@@ -297,6 +298,8 @@ export interface DbMenuItemRow {
   price_paise: number;
   image_url: string | null;
   dietary_type: DietaryType;
+  dietary_tags?: DietaryTagCode[] | null;
+  allergen_declaration?: AllergenDeclaration | null;
   prep_time_minutes: number;
   availability_windows?: AvailabilityWindow[] | null;
   is_available: boolean;
@@ -828,6 +831,8 @@ export interface MenuItemModel {
   pricePaise: number;
   imageUrl: string | null;
   dietaryType: DietaryType;
+  dietaryTags: DietaryTagCode[];
+  allergenDeclaration: AllergenDeclaration | null;
   prepTimeMinutes: number;
   availabilityWindows?: AvailabilityWindow[] | null;
   availabilityReason?: MenuAvailabilityReason;

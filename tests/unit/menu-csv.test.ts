@@ -23,6 +23,8 @@ const existingItem: MenuItemModel = {
   pricePaise: 24950,
   imageUrl: null,
   dietaryType: 'VEG',
+  dietaryTags: [],
+  allergenDeclaration: null,
   prepTimeMinutes: 20,
   isAvailable: true,
   isPopular: true,

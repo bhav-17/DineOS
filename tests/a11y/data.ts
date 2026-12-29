@@ -23,12 +23,30 @@ const menuItem = {
 const option = { priceDeltaPaise: 0, maxSelections: 1, isAvailable: true };
 const categories = [{ id: 'mains', restaurantId: RESTAURANT_ID, name: 'Mains', description: null }];
 const items = [
-  { ...menuItem, id: 'biryani', name: 'Test Biryani' },
+  {
+    ...menuItem,
+    id: 'biryani',
+    name: 'Test Biryani',
+    dietaryTags: ['GLUTEN_FREE'],
+    allergenDeclaration: {
+      contains: ['DAIRY'],
+      mayContain: ['TREE_NUTS'],
+      reviewed: true,
+      notes: 'Prepared in a kitchen that handles nuts.',
+    },
+  },
   {
     ...menuItem,
     id: 'curry',
     name: 'Test Curry',
     dietaryType: 'NON_VEG',
+    dietaryTags: ['SPICY'],
+    allergenDeclaration: {
+      contains: [],
+      mayContain: [],
+      reviewed: true,
+      notes: null,
+    },
     isPopular: false,
     isRecommended: true,
     customizations: [
@@ -37,7 +55,16 @@ const items = [
       { ...option, id: 'raita', groupName: 'Extras', optionType: 'ADDON', name: 'Raita', isRequired: false },
     ],
   },
-  { ...menuItem, id: 'soup', name: 'Test Soup', dietaryType: 'EGG', isAvailable: false, availabilityReason: 'MANUALLY_DISABLED' },
+  {
+    ...menuItem,
+    id: 'soup',
+    name: 'Test Soup',
+    dietaryType: 'EGG',
+    dietaryTags: [],
+    allergenDeclaration: null,
+    isAvailable: false,
+    availabilityReason: 'MANUALLY_DISABLED',
+  },
 ];
 
 const context: CustomerContextPayload = {

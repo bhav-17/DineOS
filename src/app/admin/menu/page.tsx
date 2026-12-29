@@ -16,6 +16,20 @@ import {
 import { useToast } from '@/components/ui/Toast';
 import { MenuCsvPanel } from '@/components/admin/MenuCsvPanel';
 import { formatINR } from '@/lib/utils';
+import {
+  ALLERGEN_LABELS,
+  ALLERGEN_NOTES_MAX_LENGTH,
+  ALLERGEN_SAFETY_DISCLAIMER,
+  DIETARY_TAG_LABELS,
+  getAllergenDeclarationStatus,
+  SUPPORTED_ALLERGENS,
+  SUPPORTED_DIETARY_TAGS,
+  validateAllergenDeclaration,
+  validateDietaryAndAllergens,
+  type AllergenCode,
+  type AllergenDeclaration,
+  type DietaryTagCode,
+} from '@/services/menu/allergens';
 import type { AvailabilityWindow, Weekday } from '@/services/menu/availability';
 
 interface CategoryRow {
@@ -41,6 +55,8 @@ interface MenuItemRow {
   pricePaise: number;
   imageUrl: string | null;
   dietaryType: 'VEG' | 'NON_VEG' | 'EGG' | 'VEGAN';
+  dietaryTags?: DietaryTagCode[];
+  allergenDeclaration?: AllergenDeclaration | null;
   prepTimeMinutes: number;
   availabilityWindows?: AvailabilityWindow[] | null;
   isAvailable: boolean;
@@ -84,6 +100,13 @@ export default function AdminMenuPage() {
     isRecommended: false,
   });
   const [customizations, setCustomizations] = useState<CustomizationFormRow[]>([]);
+  const [dietaryTags, setDietaryTags] = useState<DietaryTagCode[]>([]);
+  const [allergenDeclared, setAllergenDeclared] = useState(false);
+  const [containsAllergens, setContainsAllergens] = useState<AllergenCode[]>([]);
+  const [mayContainAllergens, setMayContainAllergens] = useState<AllergenCode[]>([]);
+  const [allergenReviewed, setAllergenReviewed] = useState(false);
+  const [allergenNotes, setAllergenNotes] = useState('');
+  const [allergenError, setAllergenError] = useState('');
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
   const [availabilityWindows, setAvailabilityWindows] = useState<AvailabilityWindow[]>([]);
 
@@ -120,6 +143,13 @@ export default function AdminMenuPage() {
       isRecommended: false,
     });
     setCustomizations([]);
+    setDietaryTags([]);
+    setAllergenDeclared(false);
+    setContainsAllergens([]);
+    setMayContainAllergens([]);
+    setAllergenReviewed(false);
+    setAllergenNotes('');
+    setAllergenError('');
     setScheduleEnabled(false);
     setAvailabilityWindows([]);
     setModalOpen(true);
@@ -139,6 +169,21 @@ export default function AdminMenuPage() {
       isPopular: item.isPopular,
       isRecommended: item.isRecommended,
     });
+    setDietaryTags(item.dietaryTags ?? []);
+    if (item.allergenDeclaration) {
+      setAllergenDeclared(true);
+      setContainsAllergens(item.allergenDeclaration.contains ?? []);
+      setMayContainAllergens(item.allergenDeclaration.mayContain ?? []);
+      setAllergenReviewed(Boolean(item.allergenDeclaration.reviewed));
+      setAllergenNotes(item.allergenDeclaration.notes ?? '');
+    } else {
+      setAllergenDeclared(false);
+      setContainsAllergens([]);
+      setMayContainAllergens([]);
+      setAllergenReviewed(false);
+      setAllergenNotes('');
+    }
+    setAllergenError('');
     setScheduleEnabled(item.availabilityWindows !== null && item.availabilityWindows !== undefined);
     setAvailabilityWindows(item.availabilityWindows ?? []);
     setCustomizations(
@@ -175,8 +220,70 @@ export default function AdminMenuPage() {
     }
   };
 
+  const toggleDietaryTag = (tag: DietaryTagCode) => {
+    setAllergenError('');
+    setDietaryTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const toggleContainsAllergen = (code: AllergenCode) => {
+    setAllergenError('');
+    setContainsAllergens((prev) => {
+      if (prev.includes(code)) {
+        return prev.filter((c) => c !== code);
+      }
+      setMayContainAllergens((m) => m.filter((c) => c !== code));
+      return [...prev, code];
+    });
+  };
+
+  const toggleMayContainAllergen = (code: AllergenCode) => {
+    setAllergenError('');
+    setMayContainAllergens((prev) => {
+      if (prev.includes(code)) {
+        return prev.filter((c) => c !== code);
+      }
+      setContainsAllergens((c) => c.filter((item) => item !== code));
+      return [...prev, code];
+    });
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setAllergenError('');
+
+    if (allergenDeclared && !allergenReviewed) {
+      const msg =
+        'Confirm that this dish has been reviewed against the listed major allergens before saving, or remove the declaration.';
+      setAllergenError(msg);
+      toast({ title: msg, kind: 'error' });
+      return;
+    }
+
+    const rawAllergenDeclaration = allergenDeclared
+      ? {
+          contains: containsAllergens,
+          mayContain: mayContainAllergens,
+          reviewed: allergenReviewed,
+          notes: allergenNotes.trim() || null,
+        }
+      : null;
+
+    const declValidation = validateAllergenDeclaration(rawAllergenDeclaration);
+    if (!declValidation.valid) {
+      setAllergenError(declValidation.error);
+      toast({ title: declValidation.error, kind: 'error' });
+      return;
+    }
+
+    const consistency = validateDietaryAndAllergens(dietaryTags, declValidation.declaration);
+    if (!consistency.valid) {
+      setAllergenError(consistency.error);
+      toast({ title: consistency.error, kind: 'error' });
+      return;
+    }
+
     setSubmitting(true);
     try {
       const payload = {
@@ -186,6 +293,8 @@ export default function AdminMenuPage() {
         pricePaise: Math.round(Number(form.priceRupees) * 100),
         imageUrl: form.imageUrl.trim(),
         dietaryType: form.dietaryType,
+        dietaryTags,
+        allergenDeclaration: declValidation.declaration,
         prepTimeMinutes: Number(form.prepTimeMinutes),
         availabilityWindows: scheduleEnabled ? availabilityWindows : null,
         isAvailable: form.isAvailable,
@@ -371,6 +480,35 @@ export default function AdminMenuPage() {
                       {item.customizations.length > 0 && (
                         <Badge tone="accent">{item.customizations.length} options</Badge>
                       )}
+                      {(() => {
+                        const status = getAllergenDeclarationStatus(item.allergenDeclaration);
+                        if (status === 'UNDECLARED') {
+                          return <Badge tone="neutral">Allergens undeclared</Badge>;
+                        }
+                        if (status === 'NO_LISTED_ALLERGENS') {
+                          return <Badge tone="green">Allergens reviewed</Badge>;
+                        }
+                        const containsCount = item.allergenDeclaration?.contains.length ?? 0;
+                        const mayCount = item.allergenDeclaration?.mayContain.length ?? 0;
+                        return (
+                          <>
+                            {status === 'DECLARED_UNREVIEWED' && (
+                              <Badge tone="amber">Allergens unreviewed</Badge>
+                            )}
+                            {containsCount > 0 && (
+                              <Badge tone="red">Contains: {containsCount}</Badge>
+                            )}
+                            {mayCount > 0 && (
+                              <Badge tone="amber">May contain: {mayCount}</Badge>
+                            )}
+                          </>
+                        );
+                      })()}
+                      {(item.dietaryTags ?? []).map((tag) => (
+                        <Badge key={tag} tone="green">
+                          {DIETARY_TAG_LABELS[tag]}
+                        </Badge>
+                      ))}
                     </div>
                   </div>
 
@@ -509,6 +647,176 @@ export default function AdminMenuPage() {
               </label>
             ))}
           </div>
+
+          <fieldset className="space-y-2.5 rounded-lg border border-[#171717]/15 p-3">
+            <legend className="px-1 text-sm font-semibold text-[#171717]">
+              Dietary tags
+            </legend>
+            <p className="text-xs text-[#525252]">
+              Select any additional dietary attributes that apply to this dish.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {SUPPORTED_DIETARY_TAGS.map((tag) => {
+                const selected = dietaryTags.includes(tag);
+                return (
+                  <label
+                    key={tag}
+                    className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors ${
+                      selected
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                        : 'border-[#171717]/12 bg-white text-[#525252] hover:bg-[#f4f4f5]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      onChange={() => toggleDietaryTag(tag)}
+                      className="h-3.5 w-3.5 accent-emerald-700"
+                    />
+                    <span>{DIETARY_TAG_LABELS[tag]}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-3 rounded-lg border border-[#171717]/15 p-3">
+            <legend className="px-1 text-sm font-semibold text-[#171717]">
+              Allergen declaration (restaurant-provided)
+            </legend>
+            <p className="text-xs text-[#525252]">{ALLERGEN_SAFETY_DISCLAIMER}</p>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs font-medium text-[#171717]">
+                <input
+                  type="checkbox"
+                  checked={allergenDeclared}
+                  onChange={(e) => {
+                    setAllergenDeclared(e.target.checked);
+                    setAllergenError('');
+                  }}
+                  className="h-4 w-4 accent-[#c2410c]"
+                />
+                <span>Provide allergen declaration for this dish</span>
+              </label>
+              {allergenDeclared && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllergenDeclared(false);
+                    setContainsAllergens([]);
+                    setMayContainAllergens([]);
+                    setAllergenReviewed(false);
+                    setAllergenNotes('');
+                    setAllergenError('');
+                  }}
+                  className="text-xs font-medium text-[#dc2626] hover:underline"
+                >
+                  Remove declaration
+                </button>
+              )}
+            </div>
+
+            {!allergenDeclared ? (
+              <p className="rounded-lg bg-[#f4f4f5] px-3 py-2 text-xs text-[#525252]">
+                Currently undeclared. Customers will see &ldquo;Allergen info not provided — ask staff before ordering&rdquo;.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-red-900">Contains</p>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {SUPPORTED_ALLERGENS.map((code) => {
+                      const selected = containsAllergens.includes(code);
+                      return (
+                        <label
+                          key={code}
+                          className={`flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
+                            selected
+                              ? 'border-red-400 bg-red-50 font-medium text-red-900'
+                              : 'border-[#171717]/12 bg-white text-[#525252] hover:bg-[#fafafa]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => toggleContainsAllergen(code)}
+                            className="h-3.5 w-3.5 accent-red-700"
+                          />
+                          <span className="truncate">{ALLERGEN_LABELS[code]}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-amber-900">
+                    May contain (traces / cross-contact risk)
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                    {SUPPORTED_ALLERGENS.map((code) => {
+                      const selected = mayContainAllergens.includes(code);
+                      return (
+                        <label
+                          key={code}
+                          className={`flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
+                            selected
+                              ? 'border-amber-400 bg-amber-50 font-medium text-amber-900'
+                              : 'border-[#171717]/12 bg-white text-[#525252] hover:bg-[#fafafa]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => toggleMayContainAllergen(code)}
+                            className="h-3.5 w-3.5 accent-amber-700"
+                          />
+                          <span className="truncate">{ALLERGEN_LABELS[code]}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2 rounded-lg border border-[#171717]/10 bg-[#fafafa] px-3 py-2 text-xs text-[#171717]">
+                  <input
+                    type="checkbox"
+                    checked={allergenReviewed}
+                    onChange={(e) => {
+                      setAllergenReviewed(e.target.checked);
+                      setAllergenError('');
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-[#c2410c]"
+                  />
+                  <span>
+                    I confirm this dish has been reviewed against the listed major allergens above.{' '}
+                    (Required when providing a declaration.)
+                  </span>
+                </label>
+
+                <div className="space-y-1">
+                  <label htmlFor="admin-allergen-notes" className="block text-xs font-medium text-[#525252]">
+                    Kitchen / cross-contamination note (optional)
+                  </label>
+                  <input
+                    id="admin-allergen-notes"
+                    value={allergenNotes}
+                    onChange={(e) => setAllergenNotes(e.target.value)}
+                    maxLength={ALLERGEN_NOTES_MAX_LENGTH}
+                    placeholder="e.g. Fried in oil shared with wheat-battered items"
+                    className="h-9 w-full rounded-lg border border-[#171717]/15 bg-white px-3 text-xs text-[#171717]"
+                  />
+                </div>
+              </div>
+            )}
+
+            {allergenError && (
+              <p role="alert" className="text-xs font-medium text-[#dc2626]">
+                {allergenError}
+              </p>
+            )}
+          </fieldset>
 
           <fieldset className="space-y-3 rounded-lg border border-[#171717]/15 p-3">
             <legend className="text-sm font-semibold text-[#171717]">Scheduled availability</legend>

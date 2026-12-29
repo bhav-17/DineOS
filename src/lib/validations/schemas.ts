@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  ALLERGEN_NOTES_MAX_LENGTH,
+  SUPPORTED_ALLERGENS,
+  SUPPORTED_DIETARY_TAGS,
+  validateAllergenDeclaration,
+  validateDietaryAndAllergens,
+  validateDietaryTags,
+} from '@/services/menu/allergens';
 import { validateAvailabilitySchedule, type Weekday } from '@/services/menu/availability';
 
 export const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -302,13 +310,44 @@ export const availabilityScheduleSchema = z.array(availabilityWindowSchema).min(
     message: 'Invalid or overlapping weekly schedule',
   }).nullable();
 
-export const menuItemSchema = z.object({
+export const allergenCodeSchema = z.enum(SUPPORTED_ALLERGENS);
+export const dietaryTagCodeSchema = z.enum(SUPPORTED_DIETARY_TAGS);
+
+export const dietaryTagsSchema = z
+  .array(dietaryTagCodeSchema)
+  .max(SUPPORTED_DIETARY_TAGS.length)
+  .superRefine((tags, ctx) => {
+    const check = validateDietaryTags(tags);
+    if (!check.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: check.error });
+    }
+  });
+
+export const allergenDeclarationSchema = z
+  .object({
+    contains: z.array(allergenCodeSchema).max(SUPPORTED_ALLERGENS.length),
+    mayContain: z.array(allergenCodeSchema).max(SUPPORTED_ALLERGENS.length),
+    reviewed: z.boolean(),
+    notes: z.string().trim().max(ALLERGEN_NOTES_MAX_LENGTH).nullable().optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const check = validateAllergenDeclaration(value);
+    if (!check.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: check.error });
+    }
+  })
+  .nullable();
+
+const menuItemBaseSchema = z.object({
   categoryId: z.string().uuid('Valid category required'),
   name: z.string().trim().min(2, 'Dish name is required').max(120),
   description: z.string().trim().max(500).optional().or(z.literal('')),
   pricePaise: z.coerce.number().int().min(0, 'Price must be non-negative'),
   imageUrl: z.string().trim().url('Valid image URL required').optional().or(z.literal('')),
   dietaryType: z.enum(['VEG', 'NON_VEG', 'EGG', 'VEGAN']).default('VEG'),
+  dietaryTags: dietaryTagsSchema.optional(),
+  allergenDeclaration: allergenDeclarationSchema.optional(),
   prepTimeMinutes: z.coerce.number().int().min(0).max(240).default(15),
   availabilityWindows: availabilityScheduleSchema.optional(),
   isAvailable: z.boolean().default(true),
@@ -316,6 +355,22 @@ export const menuItemSchema = z.object({
   isRecommended: z.boolean().default(false),
   customizations: z.array(menuCustomizationInputSchema).optional(),
 });
+
+export const menuItemSchema = menuItemBaseSchema.superRefine((data, ctx) => {
+  const consistency = validateDietaryAndAllergens(
+    data.dietaryTags ?? [],
+    data.allergenDeclaration ?? null
+  );
+  if (!consistency.valid) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['allergenDeclaration'],
+      message: consistency.error,
+    });
+  }
+});
+
+export const menuItemUpdateSchema = menuItemBaseSchema.partial();
 
 export const createBillSplitSchema = z.object({
   splitType: z.enum(['EQUAL', 'ITEM_BASED', 'CUSTOM']),

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { MapPin, Phone, QrCode } from 'lucide-react';
 import { getSupabaseDb, unwrapList, unwrapMaybe } from '@/lib/db';
+import { AllergenDisclaimerBanner, AllergenSummary, DietaryTagBadges } from '@/components/shared/AllergenSummary';
 import { mapCategory, mapMenuItem, mapRestaurant } from '@/lib/supabase/mappers';
 import { formatINR } from '@/lib/utils';
 import type { DbMenuCategoryRow, DbMenuItemRow, DbRestaurantRow } from '@/types/database';
@@ -102,7 +103,9 @@ export default async function PublicRestaurantPage({
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-8">
+      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+        <AllergenDisclaimerBanner />
+
         {categories.length === 0 || items.length === 0 ? (
           <div className="rounded-xl border border-[#1f1b16]/10 bg-white p-8 text-center text-sm text-[#5e554a]">
             Menu items will appear here once published by the restaurant.
@@ -118,17 +121,21 @@ export default async function PublicRestaurantPage({
                   {catItems.map((item) => (
                     <div
                       key={item.id}
-                      className="rounded-xl border border-[#1f1b16]/10 bg-white p-4 flex justify-between gap-4"
+                      className="rounded-xl border border-[#1f1b16]/10 bg-white p-4 space-y-2.5"
                     >
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-medium text-[#1f1b16]">{item.name}</p>
-                        {item.description && (
-                          <p className="text-xs text-[#5e554a] line-clamp-2">{item.description}</p>
-                        )}
+                      <div className="flex justify-between gap-4">
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-sm font-medium text-[#1f1b16]">{item.name}</p>
+                          {item.description && (
+                            <p className="text-xs text-[#5e554a] line-clamp-2">{item.description}</p>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-mono text-sm font-medium tabular-nums text-[#1f1b16]">
+                          {formatINR(item.pricePaise)}
+                        </span>
                       </div>
-                      <span className="shrink-0 font-mono text-sm font-medium tabular-nums text-[#1f1b16]">
-                        {formatINR(item.pricePaise)}
-                      </span>
+                      <DietaryTagBadges tags={item.dietaryTags} />
+                      <AllergenSummary declaration={item.allergenDeclaration} variant="compact" />
                     </div>
                   ))}
                 </div>

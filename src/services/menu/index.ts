@@ -3,10 +3,16 @@ import type { ActiveMembershipContext } from '@/lib/auth/session';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe, unwrapVoid } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import { mapCategory, mapCustomization, mapMenuItem } from '@/lib/supabase/mappers';
+import {
+  validateAllergenDeclaration,
+  validateDietaryAndAllergens,
+  validateDietaryTags,
+} from '@/services/menu/allergens';
 import { getMenuAvailability } from '@/services/menu/availability';
 import {
   menuCategorySchema,
   menuItemSchema,
+  menuItemUpdateSchema,
   reorderCategoriesSchema,
 } from '@/lib/validations/schemas';
 import type {
@@ -391,15 +397,28 @@ export async function createMenuItem(
     'rpc_create_menu_item'
   );
 
-  if (input.availabilityWindows !== undefined) {
+  const hasExtraFields =
+    input.availabilityWindows !== undefined ||
+    input.dietaryTags !== undefined ||
+    input.allergenDeclaration !== undefined;
+
+  if (hasExtraFields) {
+    const patch: Record<string, unknown> = {};
+    if (input.availabilityWindows !== undefined) {
+      patch.availability_windows = input.availabilityWindows;
+      patch.is_available = input.isAvailable;
+    }
+    if (input.dietaryTags !== undefined) {
+      patch.dietary_tags = input.dietaryTags;
+    }
+    if (input.allergenDeclaration !== undefined) {
+      patch.allergen_declaration = input.allergenDeclaration;
+    }
     unwrapData(
-      await db.from('menu_items').update({
-        availability_windows: input.availabilityWindows,
-        is_available: input.isAvailable,
-      })
+      await db.from('menu_items').update(patch)
         .eq('restaurant_id', actor.restaurantId).eq('id', rpcRes.item.id)
         .select('id').single(),
-      'setCreatedMenuAvailability'
+      'setCreatedMenuExtras'
     );
   }
 
@@ -408,6 +427,8 @@ export async function createMenuItem(
       ...rpcRes.item,
       is_available: input.isAvailable,
       availability_windows: input.availabilityWindows ?? null,
+      dietary_tags: input.dietaryTags ?? [],
+      allergen_declaration: input.allergenDeclaration ?? null,
     }),
     customizations: (rpcRes.customizations ?? []).map(mapCustomization),
   };
@@ -419,12 +440,52 @@ export async function updateMenuItem(
   rawInput: unknown,
   ipAddress?: string | null
 ) {
-  const parsed = menuItemSchema.partial().safeParse(rawInput);
+  const parsed = menuItemUpdateSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new DomainError(parsed.error.issues[0]?.message || 'Invalid menu item update', 400);
   }
   const input = parsed.data;
   const db = requireSupabaseDb();
+
+  let normalizedTags = input.dietaryTags;
+  let normalizedDeclaration = input.allergenDeclaration;
+  if (normalizedTags !== undefined || normalizedDeclaration !== undefined) {
+    const existing = unwrapMaybe(
+      await db
+        .from('menu_items')
+        .select('id, dietary_tags, allergen_declaration')
+        .eq('id', itemId)
+        .eq('restaurant_id', actor.restaurantId)
+        .eq('is_archived', false)
+        .maybeSingle<Pick<DbMenuItemRow, 'id' | 'dietary_tags' | 'allergen_declaration'>>(),
+      'findMenuItemForDietaryUpdate'
+    );
+    if (!existing) {
+      throw new DomainError('Menu item not found.', 404);
+    }
+
+    if (normalizedTags !== undefined) {
+      const tagCheck = validateDietaryTags(normalizedTags);
+      if (!tagCheck.valid) throw new DomainError(tagCheck.error, 400);
+      normalizedTags = tagCheck.tags;
+    }
+    if (normalizedDeclaration !== undefined) {
+      const declCheck = validateAllergenDeclaration(normalizedDeclaration);
+      if (!declCheck.valid) throw new DomainError(declCheck.error, 400);
+      normalizedDeclaration = declCheck.declaration;
+    }
+
+    const effectiveTags =
+      normalizedTags ?? (Array.isArray(existing.dietary_tags) ? existing.dietary_tags : []);
+    const effectiveDecl =
+      normalizedDeclaration !== undefined
+        ? normalizedDeclaration
+        : existing.allergen_declaration ?? null;
+    const consistency = validateDietaryAndAllergens(effectiveTags, effectiveDecl);
+    if (!consistency.valid) {
+      throw new DomainError(consistency.error, 400);
+    }
+  }
 
   const rpcRes = unwrapData<{
     item: DbMenuItemRow;
@@ -455,18 +516,48 @@ export async function updateMenuItem(
   );
 
   let availabilityWindows = rpcRes.item.availability_windows ?? null;
+  let dietaryTags = Array.isArray(rpcRes.item.dietary_tags) ? rpcRes.item.dietary_tags : [];
+  let allergenDeclaration = rpcRes.item.allergen_declaration ?? null;
+
+  const extraPatch: Record<string, unknown> = {};
   if (input.availabilityWindows !== undefined) {
-    const updated = unwrapData<Pick<DbMenuItemRow, 'availability_windows'>>(
-      await db.from('menu_items').update({ availability_windows: input.availabilityWindows })
-        .eq('restaurant_id', actor.restaurantId).eq('id', itemId).eq('is_archived', false)
-        .select('availability_windows').single<Pick<DbMenuItemRow, 'availability_windows'>>(),
-      'updateMenuAvailability'
+    extraPatch.availability_windows = input.availabilityWindows;
+  }
+  if (normalizedTags !== undefined) {
+    extraPatch.dietary_tags = normalizedTags;
+  }
+  if (normalizedDeclaration !== undefined) {
+    extraPatch.allergen_declaration = normalizedDeclaration;
+  }
+
+  if (Object.keys(extraPatch).length > 0) {
+    const updated = unwrapData<
+      Pick<DbMenuItemRow, 'availability_windows' | 'dietary_tags' | 'allergen_declaration'>
+    >(
+      await db
+        .from('menu_items')
+        .update(extraPatch)
+        .eq('restaurant_id', actor.restaurantId)
+        .eq('id', itemId)
+        .eq('is_archived', false)
+        .select('availability_windows, dietary_tags, allergen_declaration')
+        .single<
+          Pick<DbMenuItemRow, 'availability_windows' | 'dietary_tags' | 'allergen_declaration'>
+        >(),
+      'updateMenuExtras'
     );
     availabilityWindows = updated.availability_windows ?? null;
+    dietaryTags = Array.isArray(updated.dietary_tags) ? updated.dietary_tags : [];
+    allergenDeclaration = updated.allergen_declaration ?? null;
   }
 
   return {
-    ...mapMenuItem({ ...rpcRes.item, availability_windows: availabilityWindows }),
+    ...mapMenuItem({
+      ...rpcRes.item,
+      availability_windows: availabilityWindows,
+      dietary_tags: dietaryTags,
+      allergen_declaration: allergenDeclaration,
+    }),
     customizations: (rpcRes.customizations ?? []).map(mapCustomization),
   };
 }
