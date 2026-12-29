@@ -312,7 +312,8 @@ CREATE OR REPLACE FUNCTION public.rpc_reverse_loyalty_points(
   p_customer_id UUID,
   p_order_id UUID,
   p_payment_refund_id UUID,
-  p_points INTEGER,
+  p_refunded_amount_paise INTEGER,
+  p_order_total_paise INTEGER,
   p_idempotency_key TEXT,
   p_description TEXT DEFAULT 'Points reversed due to refund'
 )
@@ -326,11 +327,17 @@ DECLARE
   v_balance INTEGER;
   v_order_earned INTEGER;
   v_order_reversed INTEGER;
+  v_target_reversal INTEGER;
   v_actual_reversal INTEGER;
   v_entry_id UUID;
 BEGIN
-  IF p_points IS NULL OR p_points <= 0 THEN
-    RAISE EXCEPTION 'Reversal points must be positive';
+  IF p_refunded_amount_paise IS NULL OR p_refunded_amount_paise <= 0 OR p_order_total_paise IS NULL OR p_order_total_paise <= 0 THEN
+    RETURN jsonb_build_object(
+      'entry_id', NULL,
+      'points_delta', 0,
+      'balance', 0,
+      'idempotent_replay', false
+    );
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtext('loyalty:' || p_restaurant_id::TEXT || ':' || p_customer_id::TEXT));
@@ -376,9 +383,15 @@ BEGIN
     AND order_id = p_order_id
     AND transaction_type = 'refund_reversal';
 
+  IF p_refunded_amount_paise >= p_order_total_paise THEN
+    v_target_reversal := GREATEST(0, v_order_earned - v_order_reversed);
+  ELSE
+    v_target_reversal := GREATEST(0, FLOOR((v_order_earned::NUMERIC * p_refunded_amount_paise) / p_order_total_paise)::INTEGER - v_order_reversed);
+  END IF;
+
   -- Never reverse more than remaining points earned on this order or available balance
   v_actual_reversal := LEAST(
-    p_points,
+    v_target_reversal,
     GREATEST(0, v_order_earned - v_order_reversed),
     GREATEST(0, v_balance)
   );
@@ -425,9 +438,9 @@ $$;
 REVOKE ALL ON FUNCTION public.rpc_get_customer_loyalty_balance(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rpc_redeem_loyalty_points(UUID, UUID, UUID, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.rpc_earn_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.rpc_reverse_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rpc_reverse_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.rpc_get_customer_loyalty_balance(UUID, UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rpc_redeem_loyalty_points(UUID, UUID, UUID, INTEGER, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rpc_earn_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, TEXT, TEXT) TO service_role;
-GRANT EXECUTE ON FUNCTION public.rpc_reverse_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rpc_reverse_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, INTEGER, TEXT, TEXT) TO service_role;

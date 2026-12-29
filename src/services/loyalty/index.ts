@@ -252,38 +252,6 @@ export async function reverseLoyaltyPointsForRefund(params: {
   }
 
   const db = requireSupabaseDb();
-  const ledgerRows = unwrapList(
-    await db
-      .from('loyalty_ledger')
-      .select('transaction_type, points_delta')
-      .eq('restaurant_id', params.restaurantId)
-      .eq('order_id', params.orderId)
-      .eq('customer_id', params.customerId)
-      .returns<Pick<DbLoyaltyLedgerRow, 'transaction_type' | 'points_delta'>[]>(),
-    'reverseLoyaltyPointsLookup'
-  );
-
-  let earnedPoints = 0;
-  let alreadyReversedPoints = 0;
-  for (const row of ledgerRows) {
-    if (row.transaction_type === 'earn') {
-      earnedPoints += Number(row.points_delta);
-    } else if (row.transaction_type === 'refund_reversal') {
-      alreadyReversedPoints += Math.abs(Number(row.points_delta));
-    }
-  }
-
-  const pointsToReverse = calculateRefundReversalPoints({
-    earnedPoints,
-    alreadyReversedPoints,
-    refundedAmountPaise: params.refundedAmountPaise,
-    orderTotalPaise: params.orderTotalPaise,
-  });
-
-  if (pointsToReverse <= 0) {
-    return { reversedPoints: 0, idempotentReplay: false };
-  }
-
   const idempotencyKey = params.paymentRefundId
     ? `refund_reversal:${params.paymentRefundId}`
     : `refund_reversal:order:${params.orderId}:${params.refundedAmountPaise}`;
@@ -296,7 +264,8 @@ export async function reverseLoyaltyPointsForRefund(params: {
     p_customer_id: params.customerId,
     p_order_id: params.orderId,
     p_payment_refund_id: params.paymentRefundId,
-    p_points: pointsToReverse,
+    p_refunded_amount_paise: params.refundedAmountPaise,
+    p_order_total_paise: params.orderTotalPaise,
     p_idempotency_key: idempotencyKey,
     p_description: description,
   });
