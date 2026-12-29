@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { OrderNotifications } from './OrderNotifications';
 import { useCart } from '@/contexts/CartContext';
+import { buildCartScopeKey } from '@/lib/cart-revalidation';
 import { useLocale } from '@/contexts/LocaleContext';
 import type { LanguageConfig, Locale } from '@/lib/i18n/locales';
 import { useToast } from '@/components/ui/Toast';
@@ -96,7 +97,16 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
       if (!res.ok) return;
       const json = (await res.json()) as CustomerContextPayload;
       setCtx(json);
-      setSessionScope(json.dining?.session.id ?? null);
+      const isOpenSession = json.dining && json.dining.session.status === 'OPEN';
+      const scope = isOpenSession && json.dining
+        ? buildCartScopeKey({
+            restaurantId: json.dining.restaurant.id,
+            tableId: json.dining.table.id,
+            sessionId: json.dining.session.id,
+            userId: json.user?.id ?? null,
+          })
+        : null;
+      setSessionScope(scope);
       if (json.dining?.restaurant) {
         setRestaurantConfig(json.dining.restaurant.id, json.dining.restaurant.languageConfig);
       }
