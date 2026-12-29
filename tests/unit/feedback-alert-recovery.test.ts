@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -210,5 +212,44 @@ describe('Complaint Alert Recovery (#139)', () => {
     );
     expect(res.id).toBeTruthy();
     expect(res.alertStatus).toBe('FAILED');
+  });
+
+  it('uses deterministic order-based dedupeKey during recovery to prevent duplicate alerts', async () => {
+    mocks.createOrTouchAlert.mockRejectedValueOnce(new Error('Temp error'));
+    await submitOrUpdateFeedback(
+      {
+        orderId: mocks.orderRow.id,
+        overallRating: 1,
+        foodRating: 1,
+        serviceRating: 1,
+        waitTimeRating: 1,
+        review: 'Burnt',
+        isComplaint: true,
+      },
+      {
+        tableSessionId: mocks.orderRow.table_session_id,
+        customerId: mocks.orderRow.customer_id,
+        guestSessionId: null,
+      }
+    );
+
+    mocks.createOrTouchAlert.mockResolvedValue({ id: 'alert-deduped' });
+    await recoverPendingComplaintAlerts(mocks.orderRow.restaurant_id);
+    expect(mocks.createOrTouchAlert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        dedupeKey: `customer_feedback:${mocks.orderRow.id}`,
+      })
+    );
+  });
+
+  it('includes SQL backfill in migration for existing eligible feedback without alerts', () => {
+    const sql = fs.readFileSync(
+      path.join(process.cwd(), 'supabase/migrations/00029_recoverable_complaint_alerts.sql'),
+      'utf8'
+    );
+    expect(sql).toContain("SET alert_status = 'PENDING'");
+    expect(sql).toContain('f.is_complaint = true OR f.overall_rating <= 2');
+    expect(sql).toContain('NOT EXISTS');
+    expect(sql).toContain('FROM public.alerts a');
   });
 });
