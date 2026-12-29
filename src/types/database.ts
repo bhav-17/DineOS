@@ -1088,27 +1088,3 @@ export interface GameMoveModel {
   movePayload: Record<string, unknown>;
   createdAt: string;
 }
-
-export interface DbTableSessionTableRow {
-  id: string;
-  restaurant_id: string;
-  table_session_id: string;
-  table_id: string;
-  is_primary: boolean;
-  assigned_at: string;
-  assigned_by: string | null;
-  detached_at: string | null;
-  detached_by: string | null;
-}
-
-export interface TableSessionTableModel {
-  id: string;
-  restaurantId: string;
-  tableSessionId: string;
-  tableId: string;
-  isPrimary: boolean;
-  assignedAt: string;
-  assignedBy: string | null;
-  detachedAt: string | null;
-  detachedBy: string | null;
-}

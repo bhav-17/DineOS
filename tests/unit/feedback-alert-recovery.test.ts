@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   createOrTouchAlert: vi.fn(),
+  failStatusUpdate: false,
   feedbackRows: new Map<string, Record<string, unknown>>(),
   orderRow: {
     id: '11111111-1111-4111-8111-111111111111',
@@ -102,6 +103,9 @@ vi.mock('@/lib/db', async (importOriginal) => {
                     return { data: updated, error: null };
                   },
                   maybeSingle: async () => {
+                    if (mocks.failStatusUpdate) {
+                      return { data: null, error: { message: 'Status update unavailable' } };
+                    }
                     const existing = mocks.feedbackRows.get(id) ?? {};
                     const updated = { ...existing, ...payload };
                     mocks.feedbackRows.set(String(updated.order_id), updated);
@@ -125,6 +129,7 @@ describe('Complaint Alert Recovery (#139)', () => {
   beforeEach(() => {
     mocks.feedbackRows.clear();
     mocks.createOrTouchAlert.mockReset();
+    mocks.failStatusUpdate = false;
   });
 
   it('preserves feedback when alert creation fails, does not increment edit_count on retry, and recovers alert', async () => {
@@ -186,6 +191,7 @@ describe('Complaint Alert Recovery (#139)', () => {
 
   it('does not throw when alert creation fails even if status update is unavailable', async () => {
     mocks.createOrTouchAlert.mockRejectedValueOnce(new Error('Alert DB down'));
+    mocks.failStatusUpdate = true;
     const res = await submitOrUpdateFeedback(
       {
         orderId: mocks.orderRow.id,
