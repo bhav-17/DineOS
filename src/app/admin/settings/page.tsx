@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { LoyaltySettingsCard } from '@/components/admin/LoyaltySettingsCard';
 import { Badge, Button, Card, Input, Select, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { LOCALES, type Locale, type LanguageConfig } from '@/lib/i18n/locales';
@@ -464,6 +465,9 @@ export default function AdminSettingsPage() {
           </div>
         )}
       </form>
+      <div className="mt-6">
+        <LoyaltySettingsCard />
+      </div>
     </div>
   );
 }

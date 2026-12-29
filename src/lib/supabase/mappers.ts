@@ -265,6 +265,8 @@ export function mapOrder(row: DbOrderRow): OrderModel {
     specialInstructions: row.special_instructions,
     idempotencyKey: row.idempotency_key ?? null,
     pricingSnapshot: row.pricing_snapshot ?? {},
+    loyaltyPointsRedeemed: Number(row.loyalty_points_redeemed ?? 0),
+    loyaltyDiscountPaise: Number(row.loyalty_discount_paise ?? 0),
     inventoryDeductedAt: row.inventory_deducted_at,
     inventoryRestoredAt: row.inventory_restored_at,
     createdAt: row.created_at,
@@ -570,6 +572,62 @@ export function mapGameMove(row: DbGameMoveRow): GameMoveModel {
     playerId: row.player_id,
     moveNumber: Number(row.move_number),
     movePayload: row.move_payload ?? {},
+    createdAt: row.created_at,
+  };
+}
+
+export function mapLoyaltyProgram(row: {
+  id: string;
+  restaurant_id: string;
+  is_enabled: boolean;
+  points_per_unit: number;
+  currency_unit_paise: number;
+  min_order_paise: number;
+  point_value_paise: number;
+  min_redeem_points: number;
+  created_at: string;
+  updated_at: string;
+}) {
+  return {
+    id: row.id,
+    restaurantId: row.restaurant_id,
+    isEnabled: Boolean(row.is_enabled),
+    pointsPerUnit: Number(row.points_per_unit),
+    currencyUnitPaise: Number(row.currency_unit_paise),
+    minOrderPaise: Number(row.min_order_paise),
+    pointValuePaise: Number(row.point_value_paise),
+    minRedeemPoints: Number(row.min_redeem_points),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapLoyaltyLedgerEntry(row: {
+  id: string;
+  restaurant_id: string;
+  customer_id: string;
+  order_id: string | null;
+  payment_id: string | null;
+  payment_refund_id: string | null;
+  transaction_type: 'earn' | 'redeem' | 'adjustment' | 'refund_reversal';
+  points_delta: number;
+  idempotency_key: string | null;
+  description: string;
+  created_by: string | null;
+  created_at: string;
+}) {
+  return {
+    id: row.id,
+    restaurantId: row.restaurant_id,
+    customerId: row.customer_id,
+    orderId: row.order_id,
+    paymentId: row.payment_id,
+    paymentRefundId: row.payment_refund_id,
+    transactionType: row.transaction_type,
+    pointsDelta: Number(row.points_delta),
+    idempotencyKey: row.idempotency_key,
+    description: row.description,
+    createdBy: row.created_by,
     createdAt: row.created_at,
   };
 }
