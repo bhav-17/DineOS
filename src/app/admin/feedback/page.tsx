@@ -208,7 +208,6 @@ export default function AdminFeedbackPage() {
               const prevCursor = cursorStack[cursorStack.length - 1] ?? null;
               setCursorStack((s) => s.slice(0, -1));
               setCurrentCursor(prevCursor);
-              void loadFeedback(prevCursor);
             }}
             className="rounded-lg border border-[#171717]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#171717] disabled:opacity-40"
           >
@@ -222,7 +221,6 @@ export default function AdminFeedbackPage() {
               if (!nextCursor) return;
               setCursorStack((s) => [...s, currentCursor]);
               setCurrentCursor(nextCursor);
-              void loadFeedback(nextCursor);
             }}
             className="rounded-lg border border-[#171717]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#171717] disabled:opacity-40"
           >

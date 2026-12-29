@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
   const baseTime = new Date('2026-12-01T00:00:00.000Z').getTime();
   // 160 records: oldest 10 are 1-star complaints; newest 150 are 5-star non-complaints
-  // Records 145, 146, 147 share the exact same created_at timestamp to test ID tie-breaking
+  // Records 110, 111, 112 share the exact same created_at timestamp so they straddle the 50th/51st page boundary
   const feedback = Array.from({ length: 160 }, (_, i) => {
     const idx = i + 1;
     const isOldComplaint = idx <= 10;
-    const tsIdx = idx >= 145 && idx <= 147 ? 145 : idx;
+    const tsIdx = idx >= 110 && idx <= 112 ? 110 : idx;
     return {
       id: `00000000-0000-4000-8000-${String(idx).padStart(12, '0')}`,
       restaurant_id: '22222222-2222-4222-8222-222222222222',
