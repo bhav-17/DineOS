@@ -483,6 +483,11 @@ export function mapFeedback(row: DbFeedbackRow): FeedbackModel {
     review: row.review,
     isComplaint: row.is_complaint,
     editCount: Number(row.edit_count ?? 0),
+    alertStatus: row.alert_status ?? 'NONE',
+    alertRetryCount: Number(row.alert_retry_count ?? 0),
+    alertLastAttemptAt: row.alert_last_attempt_at ?? null,
+    alertCompletedAt: row.alert_completed_at ?? null,
+    alertLastError: row.alert_last_error ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -571,5 +576,29 @@ export function mapGameMove(row: DbGameMoveRow): GameMoveModel {
     moveNumber: Number(row.move_number),
     movePayload: row.move_payload ?? {},
     createdAt: row.created_at,
+  };
+}
+
+export function mapTableSessionTable(row: {
+  id: string;
+  restaurant_id: string;
+  table_session_id: string;
+  table_id: string;
+  is_primary: boolean;
+  assigned_at: string;
+  assigned_by: string | null;
+  detached_at: string | null;
+  detached_by: string | null;
+}) {
+  return {
+    id: row.id,
+    restaurantId: row.restaurant_id,
+    tableSessionId: row.table_session_id,
+    tableId: row.table_id,
+    isPrimary: Boolean(row.is_primary),
+    assignedAt: row.assigned_at,
+    assignedBy: row.assigned_by,
+    detachedAt: row.detached_at,
+    detachedBy: row.detached_by,
   };
 }
