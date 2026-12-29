@@ -342,6 +342,11 @@ export async function placeCustomerOrder(
     ? 'ACCEPTED'
     : 'PLACED';
 
+  const rpcName =
+    loyaltyPointsToRedeem > 0
+      ? 'rpc_place_customer_order_with_loyalty'
+      : 'rpc_place_customer_order_with_pricing_snapshot';
+
   const rpcRes = unwrapData<{
     order: DbOrderRow;
     lowStockTriggered: Array<{
@@ -353,7 +358,7 @@ export async function placeCustomerOrder(
     }>;
     idempotentReplay?: boolean;
   }>(
-    await db.rpc('rpc_place_customer_order_with_pricing_snapshot', {
+    await db.rpc(rpcName, {
       p_restaurant_id: restaurant.id,
       p_table_id: table.id,
       p_table_session_id: sessionRow.id,
@@ -380,6 +385,12 @@ export async function placeCustomerOrder(
       p_idempotency_key: idempotencyKey,
       p_payload_hash: payloadHash,
       p_ttl_seconds: ORDER_IDEMPOTENCY_TTL_SECONDS,
+      ...(loyaltyPointsToRedeem > 0
+        ? {
+            p_redeem_points: loyaltyPointsToRedeem,
+            p_loyalty_discount_paise: loyaltyDiscountPaise,
+          }
+        : {}),
     }),
     'rpc_place_customer_order'
   );
@@ -393,34 +404,9 @@ export async function placeCustomerOrder(
     };
   }
 
-  if (loyaltyPointsToRedeem > 0 && dining.customerId) {
-    try {
-      await redeemLoyaltyPointsForOrder({
-        restaurantId: restaurant.id,
-        customerId: dining.customerId,
-        orderId: createdOrder.id,
-        points: loyaltyPointsToRedeem,
-        idempotencyKey: `redeem:order:${createdOrder.id}`,
-        description: `Redeemed ${loyaltyPointsToRedeem} points on order #${createdOrder.orderNumber}`,
-      });
-      await db
-        .from('orders')
-        .update({
-          loyalty_points_redeemed: loyaltyPointsToRedeem,
-          loyalty_discount_paise: loyaltyDiscountPaise,
-        })
-        .eq('id', createdOrder.id)
-        .eq('restaurant_id', restaurant.id);
-      createdOrder.loyaltyPointsRedeemed = loyaltyPointsToRedeem;
-      createdOrder.loyaltyDiscountPaise = loyaltyDiscountPaise;
-    } catch (err) {
-      await db
-        .from('orders')
-        .update({ status: 'CANCELLED', payment_status: 'FAILED' })
-        .eq('id', createdOrder.id)
-        .eq('restaurant_id', restaurant.id);
-      throw err;
-    }
+  if (loyaltyPointsToRedeem > 0) {
+    createdOrder.loyaltyPointsRedeemed = loyaltyPointsToRedeem;
+    createdOrder.loyaltyDiscountPaise = loyaltyDiscountPaise;
   }
 
   await notifyOrderCustomer(rpcRes.order);

@@ -58,7 +58,7 @@ CREATE POLICY "loyalty_programs_select_policy" ON public.loyalty_programs
   USING (
     is_enabled = true
     OR EXISTS (
-      SELECT 1 FROM public.restaurant_memberships m
+      SELECT 1 FROM public.restaurant_members m
       WHERE m.restaurant_id = loyalty_programs.restaurant_id
         AND m.user_id = auth.uid()
         AND m.is_active = true
@@ -71,7 +71,7 @@ CREATE POLICY "loyalty_programs_insert_policy" ON public.loyalty_programs
   FOR INSERT TO authenticated
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.restaurant_memberships m
+      SELECT 1 FROM public.restaurant_members m
       WHERE m.restaurant_id = loyalty_programs.restaurant_id
         AND m.user_id = auth.uid()
         AND m.is_active = true
@@ -84,7 +84,7 @@ CREATE POLICY "loyalty_programs_update_policy" ON public.loyalty_programs
   FOR UPDATE TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.restaurant_memberships m
+      SELECT 1 FROM public.restaurant_members m
       WHERE m.restaurant_id = loyalty_programs.restaurant_id
         AND m.user_id = auth.uid()
         AND m.is_active = true
@@ -93,7 +93,7 @@ CREATE POLICY "loyalty_programs_update_policy" ON public.loyalty_programs
   )
   WITH CHECK (
     EXISTS (
-      SELECT 1 FROM public.restaurant_memberships m
+      SELECT 1 FROM public.restaurant_members m
       WHERE m.restaurant_id = loyalty_programs.restaurant_id
         AND m.user_id = auth.uid()
         AND m.is_active = true
@@ -108,7 +108,7 @@ CREATE POLICY "loyalty_ledger_select_policy" ON public.loyalty_ledger
   USING (
     customer_id = auth.uid()
     OR EXISTS (
-      SELECT 1 FROM public.restaurant_memberships m
+      SELECT 1 FROM public.restaurant_members m
       WHERE m.restaurant_id = loyalty_ledger.restaurant_id
         AND m.user_id = auth.uid()
         AND m.is_active = true
@@ -444,3 +444,91 @@ GRANT EXECUTE ON FUNCTION public.rpc_get_customer_loyalty_balance(UUID, UUID) TO
 GRANT EXECUTE ON FUNCTION public.rpc_redeem_loyalty_points(UUID, UUID, UUID, INTEGER, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rpc_earn_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rpc_reverse_loyalty_points(UUID, UUID, UUID, UUID, INTEGER, INTEGER, TEXT, TEXT) TO service_role;
+
+-- Atomic RPC: Place customer order and redeem loyalty points in the same transaction
+CREATE OR REPLACE FUNCTION public.rpc_place_customer_order_with_loyalty(
+  p_restaurant_id UUID,
+  p_table_id UUID,
+  p_table_session_id UUID,
+  p_customer_id UUID,
+  p_guest_session_id TEXT,
+  p_initial_status TEXT,
+  p_subtotal_paise INTEGER,
+  p_tax_amount_paise INTEGER,
+  p_service_charge_paise INTEGER,
+  p_discount_amount_paise INTEGER,
+  p_total_amount_paise INTEGER,
+  p_payment_method TEXT,
+  p_special_instructions TEXT,
+  p_items JSONB,
+  p_pricing_snapshot JSONB,
+  p_idempotency_key TEXT,
+  p_payload_hash TEXT,
+  p_ttl_seconds INTEGER,
+  p_redeem_points INTEGER DEFAULT 0,
+  p_loyalty_discount_paise INTEGER DEFAULT 0
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_order_result JSONB;
+  v_order_id UUID;
+  v_order_number INTEGER;
+BEGIN
+  v_order_result := public.rpc_place_customer_order_with_pricing_snapshot(
+    p_restaurant_id,
+    p_table_id,
+    p_table_session_id,
+    p_customer_id,
+    p_guest_session_id,
+    p_initial_status,
+    p_subtotal_paise,
+    p_tax_amount_paise,
+    p_service_charge_paise,
+    p_discount_amount_paise,
+    p_total_amount_paise,
+    p_payment_method,
+    p_special_instructions,
+    p_items,
+    p_pricing_snapshot,
+    p_idempotency_key,
+    p_payload_hash,
+    p_ttl_seconds
+  );
+
+  IF COALESCE((v_order_result->>'idempotentReplay')::BOOLEAN, false) = false
+     AND COALESCE(p_redeem_points, 0) > 0
+     AND p_customer_id IS NOT NULL THEN
+    v_order_id := (v_order_result->'order'->>'id')::UUID;
+    v_order_number := COALESCE((v_order_result->'order'->>'order_number')::INTEGER, 0);
+
+    PERFORM public.rpc_redeem_loyalty_points(
+      p_restaurant_id,
+      p_customer_id,
+      v_order_id,
+      p_redeem_points,
+      'redeem:order:' || v_order_id::TEXT,
+      'Redeemed ' || p_redeem_points || ' points on order #' || v_order_number
+    );
+
+    UPDATE public.orders
+    SET loyalty_points_redeemed = p_redeem_points,
+        loyalty_discount_paise = COALESCE(p_loyalty_discount_paise, 0)
+    WHERE id = v_order_id
+      AND restaurant_id = p_restaurant_id;
+  END IF;
+
+  RETURN v_order_result;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.rpc_place_customer_order_with_loyalty(
+  UUID, UUID, UUID, UUID, TEXT, TEXT, INTEGER, INTEGER, INTEGER, INTEGER, INTEGER, TEXT, TEXT, JSONB, JSONB, TEXT, TEXT, INTEGER, INTEGER, INTEGER
+) FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.rpc_place_customer_order_with_loyalty(
+  UUID, UUID, UUID, UUID, TEXT, TEXT, INTEGER, INTEGER, INTEGER, INTEGER, INTEGER, TEXT, TEXT, JSONB, JSONB, TEXT, TEXT, INTEGER, INTEGER, INTEGER
+) TO service_role;
