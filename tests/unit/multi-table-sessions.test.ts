@@ -31,7 +31,7 @@ const managerActor: ActiveMembershipContext = {
   email: 'manager@spicebistro.test',
   role: 'MANAGER',
   status: 'ACTIVE',
-  authMethod: 'EMAIL',
+  authMethod: 'SUPABASE',
   permissions: ['TABLES_MANAGE'],
 };
 

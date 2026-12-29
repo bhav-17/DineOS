@@ -223,16 +223,28 @@ export async function updateTable(
   }
 
   if (input.isActive === false) {
-    const activeSession = unwrapMaybe(
-      await db
-        .from('table_sessions')
-        .select('id')
-        .eq('table_id', tableId)
-        .eq('status', 'ACTIVE')
-        .maybeSingle<{ id: string }>(),
-      'checkActiveSessionBeforeDeactivate'
-    );
-    if (activeSession) {
+    const [activeSession, activeLink] = await Promise.all([
+      unwrapMaybe(
+        await db
+          .from('table_sessions')
+          .select('id')
+          .eq('table_id', tableId)
+          .eq('status', 'ACTIVE')
+          .maybeSingle<{ id: string }>(),
+        'checkActiveSessionBeforeDeactivate'
+      ),
+      unwrapMaybe(
+        await db
+          .from('table_session_tables')
+          .select('id')
+          .eq('restaurant_id', actor.restaurantId)
+          .eq('table_id', tableId)
+          .is('detached_at', null)
+          .maybeSingle<{ id: string }>(),
+        'checkActiveLinkedSessionBeforeDeactivate'
+      ),
+    ]);
+    if (activeSession || activeLink) {
       throw new DomainError('Close the active dining session before deactivating this table.', 409);
     }
   }
