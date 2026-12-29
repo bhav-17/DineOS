@@ -10,8 +10,13 @@ import {
 } from '@/services/feedback';
 import { getValidatedDiningContext } from '@/services/tables';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const url = new URL(request.url);
+    const cursor = url.searchParams.get('cursor');
+    const limitParam = url.searchParams.get('limit');
+    const limit = limitParam !== null ? Number(limitParam) : null;
+
     const [user, dining, rawCookie] = await Promise.all([
       getAuthenticatedUser(),
       getValidatedDiningContext().catch(() => null),
@@ -21,6 +26,8 @@ export async function GET() {
       tableSessionId: dining?.session.id ?? null,
       customerId: user?.id ?? null,
       guestSessionId: dining?.guestSessionId ?? rawCookie?.guestSessionId ?? null,
+      cursor,
+      limit,
     });
     return NextResponse.json(workspace);
   } catch (err) {

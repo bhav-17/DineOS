@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { LogOut, User } from 'lucide-react';
+import { Download, LogOut, User } from 'lucide-react';
 import { CustomerLoyaltyCard } from '@/components/customer/CustomerLoyaltyCard';
 import { Button, Card, Input, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
@@ -25,6 +25,8 @@ export default function CustomerProfilePage() {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   useEffect(() => {
     fetch('/api/customer/profile', { cache: 'no-store' })
@@ -67,6 +69,32 @@ export default function CustomerProfilePage() {
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
     router.refresh();
+  };
+
+  const handleExportData = async () => {
+    setExportError('');
+    setExporting(true);
+    try {
+      const res = await fetch('/api/customer/data-export', { cache: 'no-store' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.error || 'Could not export your data. Please try again.');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `dineos-data-export-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast({ title: 'Your data export download started.', kind: 'success' });
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'Could not export your data. Please try again.'
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (loading) return <Spinner label={t('profile.loading')} />;
@@ -125,6 +153,33 @@ export default function CustomerProfilePage() {
         </Card>
       )}
       {profile && <CustomerLoyaltyCard />}
+      {profile && (
+        <Card className="p-6 space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[#171717]">Download your data</h2>
+            <p className="mt-1 text-xs text-[#525252]">
+              Export a portable JSON copy of your profile, orders, receipts metadata, payment
+              summaries, and feedback across restaurants.
+            </p>
+          </div>
+          {exportError && (
+            <p role="alert" className="text-xs text-red-700">
+              {exportError}
+            </p>
+          )}
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              loading={exporting}
+              onClick={() => void handleExportData()}
+            >
+              <Download className="h-4 w-4" strokeWidth={1.75} />
+              {exportError ? 'Retry export' : 'Export my data (JSON)'}
+            </Button>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

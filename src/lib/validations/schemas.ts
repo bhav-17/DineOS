@@ -231,9 +231,48 @@ export const customerRequestSchema = z.object({
   note: z.string().trim().max(240).optional(),
 });
 
-export const alertActionSchema = z.object({
-  action: z.enum(['ACKNOWLEDGE', 'RESOLVE']),
+export const alertActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('ACKNOWLEDGE'),
+  }),
+  z.object({
+    action: z.literal('RESOLVE'),
+  }),
+  z.object({
+    action: z.literal('ASSIGN'),
+    assigneeUserId: z.string().uuid('Valid assignee user ID required'),
+    expectedAssigneeId: z
+      .string()
+      .uuid('Valid expected assignee user ID required')
+      .nullable(),
+  }),
+]);
+
+export const createSupportRequestSchema = z.object({
+  category: z.enum(['MISSING_ITEM', 'INCORRECT_ITEM', 'DELAY', 'PAYMENT', 'OTHER']),
+  description: z.string().trim().min(1, 'Describe the problem').max(500),
+  idempotencyKey: idempotencyKeySchema,
 });
+
+const supportRequestVersion = z.number().int().positive();
+export const supportRequestActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('ASSIGN'),
+    expectedVersion: supportRequestVersion,
+    assigneeUserId: z.string().uuid('Valid assignee user ID required'),
+  }),
+  z.object({
+    action: z.enum(['RESPOND', 'ADD_NOTE']),
+    expectedVersion: supportRequestVersion,
+    message: z.string().trim().min(1, 'Enter a message').max(1000),
+  }),
+  z.object({
+    action: z.literal('RESOLVE'),
+    expectedVersion: supportRequestVersion,
+    message: z.string().trim().max(1000).optional(),
+  }),
+  z.object({ action: z.literal('REOPEN'), expectedVersion: supportRequestVersion }),
+]);
 
 export const customerProfileUpdateSchema = z.object({
   fullName: z.string().trim().min(2, 'Name must be at least 2 characters').max(120),
@@ -336,6 +375,47 @@ export const createIngredientSchema = z.object({
   lowStockThreshold: z.coerce.number().min(0).default(0),
 });
 
+const stockQuantity = z
+  .number()
+  .min(0, 'A count cannot be negative')
+  .max(999999999.999)
+  .refine((value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 0.0001, 'Use at most three decimal places');
+
+export const createStocktakeSchema = z.object({
+  requestId: z.string().uuid(),
+  // Left out: count every active ingredient.
+  ingredientIds: z.array(z.string().uuid()).min(1, 'Choose at least one ingredient').max(5000).optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+const stocktakeVersion = z.number().int().positive();
+export const stocktakeActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('SAVE_COUNTS'),
+    counts: z
+      .array(
+        z
+          .object({
+            lineId: z.string().uuid(),
+            expectedVersion: stocktakeVersion,
+            countedQuantity: stockQuantity.nullable().optional(),
+            note: z.string().trim().max(300).nullable().optional(),
+          })
+          .refine((c) => c.countedQuantity !== undefined || c.note !== undefined, 'Nothing to save')
+      )
+      .min(1, 'Nothing to save')
+      .max(5000)
+      .refine((counts) => new Set(counts.map((c) => c.lineId)).size === counts.length, 'Each ingredient can only be saved once'),
+  }),
+  z.object({ action: z.enum(['SUBMIT', 'REOPEN', 'CANCEL']), expectedVersion: stocktakeVersion }),
+  z.object({
+    action: z.literal('POST'),
+    expectedVersion: stocktakeVersion,
+    confirmMaterialVariances: z.boolean().default(false),
+  }),
+]);
+export type StocktakeAction = z.infer<typeof stocktakeActionSchema>;
+
 export const adjustStockSchema = z
   .object({
     movementType: z.enum(['RESTOCK', 'ADJUSTMENT', 'WASTAGE']),
@@ -405,6 +485,7 @@ export const respondGameSchema = z.object({
 
 export const staffAuditLogActions = [
   'ALERT_ACKNOWLEDGED',
+  'ALERT_ASSIGNED',
   'ALERT_RESOLVED',
   'CASH_PAYMENT_CONFIRMED',
   'INGREDIENT_CREATED',
@@ -443,6 +524,12 @@ export const staffAuditLogActions = [
   'STAFF_STATUS_INVITED',
   'STAFF_STATUS_REVOKED',
   'STAFF_STATUS_SUSPENDED',
+  'SUPPORT_REQUEST_ASSIGNED',
+  'SUPPORT_REQUEST_CREATED',
+  'SUPPORT_REQUEST_NOTE_ADDED',
+  'SUPPORT_REQUEST_REOPENED',
+  'SUPPORT_REQUEST_RESOLVED',
+  'SUPPORT_REQUEST_RESPONDED',
   'TABLE_CREATED',
   'TABLE_QR_REGENERATED',
   'TABLE_SESSION_CLOSED',

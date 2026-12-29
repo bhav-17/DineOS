@@ -3,7 +3,7 @@ import { requireRestaurantAccess } from '@/lib/auth/session';
 import { getClientIp, jsonError } from '@/lib/http/responses';
 import { PERMISSIONS } from '@/lib/permissions/rbac';
 import { alertActionSchema } from '@/lib/validations/schemas';
-import { updateAlertStatus } from '@/services/alerts';
+import { assignAlert, updateAlertStatus } from '@/services/alerts';
 
 export async function PATCH(
   request: Request,
@@ -23,12 +23,23 @@ export async function PATCH(
         { status: 400 }
       );
     }
-    const alert = await updateAlertStatus(
-      actor,
-      alertId,
-      parsed.data.action,
-      getClientIp(request)
-    );
+    const alert =
+      parsed.data.action === 'ASSIGN'
+        ? await assignAlert(
+            actor,
+            alertId,
+            {
+              assigneeUserId: parsed.data.assigneeUserId,
+              expectedAssigneeId: parsed.data.expectedAssigneeId,
+            },
+            getClientIp(request)
+          )
+        : await updateAlertStatus(
+            actor,
+            alertId,
+            parsed.data.action,
+            getClientIp(request)
+          );
     return NextResponse.json({ alert });
   } catch (err) {
     return jsonError(err);

@@ -3,7 +3,9 @@ import type { ActiveMembershipContext } from '@/lib/auth/session';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe, unwrapVoid } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import { mapCategory, mapCustomization, mapMenuItem } from '@/lib/supabase/mappers';
+import { menuImageId } from '@/lib/menu-images';
 import { getMenuAvailability } from '@/services/menu/availability';
+import { removeUnusedMenuImages } from '@/services/menu/images';
 import {
   menuCategorySchema,
   menuItemSchema,
@@ -425,6 +427,18 @@ export async function updateMenuItem(
   }
   const input = parsed.data;
   const db = requireSupabaseDb();
+  const previousImage =
+    input.imageUrl === undefined
+      ? null
+      : unwrapMaybe(
+          await db
+            .from('menu_items')
+            .select('image_url')
+            .eq('restaurant_id', actor.restaurantId)
+            .eq('id', itemId)
+            .maybeSingle<Pick<DbMenuItemRow, 'image_url'>>(),
+          'previousMenuItemImage'
+        )?.image_url;
 
   const rpcRes = unwrapData<{
     item: DbMenuItemRow;
@@ -463,6 +477,12 @@ export async function updateMenuItem(
       'updateMenuAvailability'
     );
     availabilityWindows = updated.availability_windows ?? null;
+  }
+
+  // Only after the dish is saved: a failed save must leave its picture in place.
+  const previousImageId = menuImageId(previousImage);
+  if (previousImageId && previousImageId !== menuImageId(rpcRes.item.image_url)) {
+    await removeUnusedMenuImages(actor.restaurantId, [previousImageId]);
   }
 
   return {

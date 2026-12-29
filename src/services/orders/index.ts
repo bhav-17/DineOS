@@ -5,7 +5,7 @@ import type { ActiveMembershipContext } from '@/lib/auth/session';
 import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
 import { PERMISSIONS, hasPermission } from '@/lib/permissions/rbac';
-import { hashToken } from '@/lib/security/crypto';
+import { hashToken, signPayload, verifySignedPayload } from '@/lib/security/crypto';
 import { checkRateLimit, RATE_LIMIT_POLICIES } from '@/lib/security/rate-limit';
 import {
   mapCustomization,
@@ -28,9 +28,12 @@ import {
   buildAlertDedupeKey,
   buildOrderActorKey,
   canTransitionOrderStatus,
+  compareOrdersNewestFirst,
+  DEFAULT_CUSTOMER_ORDERS_LIMIT,
   isOrderIdempotencyExpired,
   KITCHEN_ACTIVE_STATUSES,
   KITCHEN_HISTORY_STATUSES,
+  MAX_CUSTOMER_ORDERS_LIMIT,
   ORDER_IDEMPOTENCY_TTL_SECONDS,
   projectOrderForKitchen,
   resolveOrderIdempotencyKey,
@@ -444,56 +447,105 @@ export async function placeCustomerOrder(
   };
 }
 
+const CUSTOMER_ORDER_CURSOR_TTL_SECONDS = 24 * 60 * 60;
+const MAX_CUSTOMER_ORDER_CURSOR_LENGTH = 512;
+
+const customerOrderCursorSchema = z
+  .object({
+    v: z.literal(1),
+    createdAt: z.iso.datetime({ offset: true }),
+    id: z.uuid(),
+  })
+  .strict();
+
+export function encodeCustomerOrderCursor(row: Pick<DbOrderRow, 'created_at' | 'id'>): string {
+  return signPayload(
+    { v: 1 as const, createdAt: row.created_at, id: row.id },
+    CUSTOMER_ORDER_CURSOR_TTL_SECONDS
+  );
+}
+
+export function decodeCustomerOrderCursor(
+  raw?: string | null
+): { createdAt: string; id: string } | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') {
+    throw new DomainError('Invalid order history cursor.', 400);
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_CUSTOMER_ORDER_CURSOR_LENGTH) {
+    throw new DomainError('Invalid order history cursor.', 400);
+  }
+  const verified = verifySignedPayload<unknown>(trimmed);
+  if (!verified) {
+    throw new DomainError('Invalid or expired order history cursor.', 400);
+  }
+  const parsed = customerOrderCursorSchema.safeParse(verified);
+  if (!parsed.success) {
+    throw new DomainError('Invalid order history cursor.', 400);
+  }
+  return { createdAt: parsed.data.createdAt, id: parsed.data.id };
+}
+
 export async function listCustomerOrders(params: {
   tableSessionId?: string | null;
   customerId?: string | null;
   guestSessionId?: string | null;
+  cursor?: string | null;
+  limit?: number;
 }) {
-  const db = requireSupabaseDb();
-
-  const queries: Array<PromiseLike<DbOrderRow[]>> = [];
-  if (params.tableSessionId) {
-    queries.push(
-      db
-        .from('orders')
-        .select('*')
-        .eq('table_session_id', params.tableSessionId)
-        .order('created_at', { ascending: false })
-        .limit(50)
-        .returns<DbOrderRow[]>()
-        .then((res) => unwrapList(res, 'listOrdersBySession'))
+  const decodedCursor = decodeCustomerOrderCursor(params.cursor);
+  const parsedLimit = z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_CUSTOMER_ORDERS_LIMIT)
+    .safeParse(params.limit ?? DEFAULT_CUSTOMER_ORDERS_LIMIT);
+  if (!parsedLimit.success) {
+    throw new DomainError(
+      `Order history page size must be an integer between 1 and ${MAX_CUSTOMER_ORDERS_LIMIT}.`,
+      400
     );
+  }
+  const pageSize = parsedLimit.data;
+
+  const sources: Array<{ column: 'table_session_id' | 'customer_id' | 'guest_session_id'; value: string; label: string }> = [];
+  if (params.tableSessionId) {
+    sources.push({ column: 'table_session_id', value: params.tableSessionId, label: 'listOrdersBySession' });
   }
   if (params.customerId) {
-    queries.push(
-      db
-        .from('orders')
-        .select('*')
-        .eq('customer_id', params.customerId)
-        .order('created_at', { ascending: false })
-        .limit(50)
-        .returns<DbOrderRow[]>()
-        .then((res) => unwrapList(res, 'listOrdersByCustomer'))
-    );
+    sources.push({ column: 'customer_id', value: params.customerId, label: 'listOrdersByCustomer' });
   }
   if (params.guestSessionId) {
-    queries.push(
-      db
+    sources.push({ column: 'guest_session_id', value: params.guestSessionId, label: 'listOrdersByGuest' });
+  }
+
+  if (sources.length === 0) {
+    return { orders: [], nextCursor: null as string | null, hasMore: false };
+  }
+
+  const db = requireSupabaseDb();
+  const resultSets = await Promise.all(
+    sources.map(async ({ column, value, label }) => {
+      let query = db
         .from('orders')
         .select('*')
-        .eq('guest_session_id', params.guestSessionId)
+        .eq(column, value)
         .order('created_at', { ascending: false })
-        .limit(50)
-        .returns<DbOrderRow[]>()
-        .then((res) => unwrapList(res, 'listOrdersByGuest'))
-    );
-  }
+        .order('id', { ascending: false })
+        .limit(pageSize + 1);
 
-  if (queries.length === 0) {
-    return [];
-  }
+      if (decodedCursor) {
+        query = query.or(
+          `created_at.lt.${decodedCursor.createdAt},and(created_at.eq.${decodedCursor.createdAt},id.lt.${decodedCursor.id})`
+        );
+      }
 
-  const resultSets = await Promise.all(queries);
+      return unwrapList(await query.returns<DbOrderRow[]>(), label);
+    })
+  );
+
+  // Deduplicate across overlapping ownership sources before slicing or checking hasMore.
   const byId = new Map<string, DbOrderRow>();
   for (const list of resultSets) {
     for (const row of list) {
@@ -501,11 +553,21 @@ export async function listCustomerOrders(params: {
     }
   }
 
-  const orderRows = Array.from(byId.values())
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .slice(0, 50);
+  const sortedRows = Array.from(byId.values()).sort((a, b) =>
+    compareOrdersNewestFirst(
+      { createdAt: a.created_at, id: a.id },
+      { createdAt: b.created_at, id: b.id }
+    )
+  );
 
-  if (orderRows.length === 0) return [];
+  const hasMore = sortedRows.length > pageSize;
+  const orderRows = sortedRows.slice(0, pageSize);
+  const lastRow = orderRows.at(-1);
+  const nextCursor = hasMore && lastRow ? encodeCustomerOrderCursor(lastRow) : null;
+
+  if (orderRows.length === 0) {
+    return { orders: [], nextCursor: null as string | null, hasMore: false };
+  }
 
   const orderIds = orderRows.map((o) => o.id);
   const restaurantIds = Array.from(new Set(orderRows.map((o) => o.restaurant_id)));
@@ -548,7 +610,7 @@ export async function listCustomerOrders(params: {
     itemsByOrder.set(mapped.orderId, arr);
   }
 
-  return orderRows.map((row) => {
+  const orders = orderRows.map((row) => {
     const o = mapOrder(row);
     const rest = restMap.get(o.restaurantId);
     const tbl = o.tableId ? tableMap.get(o.tableId) : undefined;
@@ -575,6 +637,8 @@ export async function listCustomerOrders(params: {
       items: itemsByOrder.get(o.id) ?? [],
     };
   });
+
+  return { orders, nextCursor, hasMore };
 }
 
 export async function getCustomerOrderDetail(

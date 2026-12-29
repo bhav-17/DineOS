@@ -1,53 +1,39 @@
 import { NextResponse } from 'next/server';
+import { z } from 'zod';
 import { requireRestaurantAccess } from '@/lib/auth/session';
+import { DomainError } from '@/lib/errors';
 import { jsonError } from '@/lib/http/responses';
+import { MENU_IMAGE_MAX_BYTES } from '@/lib/menu-images';
 import { PERMISSIONS } from '@/lib/permissions/rbac';
-import { createServiceRoleClient } from '@/lib/supabase/server';
+import { removeUnusedMenuImages, uploadMenuImage } from '@/services/menu/images';
 
-const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_BYTES = 5 * 1024 * 1024;
+/** Room for the multipart headers around the file. */
+const MAX_REQUEST_BYTES = MENU_IMAGE_MAX_BYTES + 64 * 1024;
+const discardSchema = z.object({ imageIds: z.array(z.string().uuid()).min(1).max(50) });
 
 export async function POST(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.MENU_MANAGE);
-    const supabase = createServiceRoleClient();
-    if (!supabase) {
-      return NextResponse.json(
-        { error: 'Supabase Storage is not configured on this server. Paste an external HTTPS image URL instead.' },
-        { status: 503 }
-      );
+    if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) {
+      throw new DomainError('Image size must be 5 MB or less.', 413);
     }
+    const file = (await request.formData().catch(() => null))?.get('file');
+    if (!(file instanceof File)) throw new DomainError('Image file is required.', 400);
+    if (file.size > MENU_IMAGE_MAX_BYTES) throw new DomainError('Image size must be 5 MB or less.', 413);
+    return NextResponse.json(await uploadMenuImage(actor, Buffer.from(await file.arrayBuffer())));
+  } catch (err) {
+    return jsonError(err);
+  }
+}
 
-    const formData = await request.formData();
-    const file = formData.get('file');
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'Image file is required.' }, { status: 400 });
-    }
-    if (!ALLOWED_TYPES.has(file.type)) {
-      return NextResponse.json(
-        { error: 'Only JPEG, PNG, and WebP images are supported.' },
-        { status: 400 }
-      );
-    }
-    if (file.size > MAX_BYTES) {
-      return NextResponse.json({ error: 'Image size must be 5 MB or less.' }, { status: 400 });
-    }
-
-    const ext = file.type.split('/')[1] === 'jpeg' ? 'jpg' : file.type.split('/')[1];
-    const objectPath = `${actor.restaurantId}/${crypto.randomUUID()}.${ext}`;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-
-    const { error } = await supabase.storage.from('menu-images').upload(objectPath, bytes, {
-      contentType: file.type,
-      upsert: false,
-    });
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    const { data: pub } = supabase.storage.from('menu-images').getPublicUrl(objectPath);
-    return NextResponse.json({ url: pub.publicUrl });
+/** Called when the dish form closes. Images that a dish uses are kept. */
+export async function DELETE(request: Request) {
+  try {
+    const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.MENU_MANAGE);
+    const parsed = discardSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) throw new DomainError('Image ids are required.', 400);
+    await removeUnusedMenuImages(actor.restaurantId, parsed.data.imageIds);
+    return new NextResponse(null, { status: 204 });
   } catch (err) {
     return jsonError(err);
   }

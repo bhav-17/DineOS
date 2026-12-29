@@ -1,5 +1,7 @@
 import type { LanguageConfig, MenuTranslations } from '@/lib/i18n/locales';
 import type { AvailabilityWindow, MenuAvailabilityReason } from '@/services/menu/availability';
+import type { StocktakeStatus } from '@/services/inventory/stocktake-logic';
+import type { SupportCategory, SupportEventKind, SupportStatus } from '@/services/support/logic';
 
 export type MemberRole = 'OWNER' | 'MANAGER' | 'WAITER' | 'KITCHEN' | 'CUSTOMER';
 export type MemberStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
@@ -491,6 +493,42 @@ export interface DbIngredientRow {
   updated_at: string;
 }
 
+export interface DbStocktakeRow {
+  id: string;
+  restaurant_id: string;
+  status: StocktakeStatus;
+  notes: string | null;
+  version: number;
+  started_by: string | null;
+  submitted_by: string | null;
+  posted_by: string | null;
+  cancelled_by: string | null;
+  created_at: string;
+  submitted_at: string | null;
+  posted_at: string | null;
+  cancelled_at: string | null;
+}
+
+/** Numeric columns can arrive as strings. The variance columns are computed by the database. */
+export interface DbStocktakeLineRow {
+  id: string;
+  stocktake_id: string;
+  ingredient_id: string;
+  ingredient_name: string;
+  unit: string;
+  unit_cost_paise: number;
+  snapshot_quantity: number | string;
+  expected_quantity: number | string;
+  counted_quantity: number | string | null;
+  variance_quantity: number | string | null;
+  variance_cost_paise: number | string | null;
+  is_material: boolean;
+  note: string | null;
+  counted_by: string | null;
+  counted_at: string | null;
+  version: number;
+}
+
 export interface DbInventoryRow {
   id: string;
   restaurant_id: string;
@@ -570,6 +608,34 @@ export interface DbAlertRow {
   resolved_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface DbSupportRequestRow {
+  id: string;
+  restaurant_id: string;
+  order_id: string;
+  customer_id: string | null;
+  guest_session_id: string | null;
+  category: SupportCategory;
+  description: string;
+  status: SupportStatus;
+  assigned_to: string | null;
+  idempotency_key: string;
+  version: number;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbSupportRequestEventRow {
+  id: string;
+  restaurant_id: string;
+  request_id: string;
+  kind: SupportEventKind;
+  is_public: boolean;
+  actor_user_id: string | null;
+  message: string | null;
+  created_at: string;
 }
 
 export interface DbNotificationRow {

@@ -18,6 +18,8 @@ interface UseRestaurantRealtimeOptions {
   enableRealtime?: boolean;
   pollIntervalMs?: number;
   onChange: () => void | Promise<void>;
+  /** The channel is back after a drop. Called before the catch-up `onChange`. */
+  onReconnect?: () => void;
 }
 
 export function useRestaurantRealtime({
@@ -28,15 +30,18 @@ export function useRestaurantRealtime({
   enableRealtime = true,
   pollIntervalMs = 6000,
   onChange,
+  onReconnect,
 }: UseRestaurantRealtimeOptions) {
   const [connectionMode, setConnectionMode] = useState<RealtimeConnectionMode>('POLLING');
   const onChangeRef = useRef(onChange);
+  const onReconnectRef = useRef(onReconnect);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tablesKey = tables.join(',');
 
   useEffect(() => {
     onChangeRef.current = onChange;
-  }, [onChange]);
+    onReconnectRef.current = onReconnect;
+  }, [onChange, onReconnect]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -86,13 +91,19 @@ export function useRestaurantRealtime({
           );
         }
 
+        let dropped = false;
         channel.subscribe((status) => {
           if (!active) return;
+          const mode = connectionModeForChannelStatus(status);
+          if (mode === 'RECONNECTING') dropped = true;
+          if (mode === 'LIVE' && dropped) {
+            dropped = false;
+            onReconnectRef.current?.();
+          }
           polling.handleChannelStatus(status);
           // CLOSED is RECONNECTING too (see realtime-polling.ts), so
           // the badge never stays on "Realtime Live" while the
           // fallback poller is the thing keeping the board fresh.
-          const mode = connectionModeForChannelStatus(status);
           if (mode) setConnectionMode(mode);
         });
 

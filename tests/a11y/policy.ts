@@ -5,8 +5,9 @@ const BLOCKING = ['serious', 'critical'];
 
 /** Every screen that screens.spec.ts scans. */
 export const SCREENS = [
-  'customer-menu', 'customer-dish-options', 'customer-cart', 'kitchen-board', 'kitchen-empty', 'staff-floor',
-  'staff-table-details', 'admin-tables', 'admin-new-table', 'admin-menu', 'login',
+  'customer-menu', 'customer-dish-options', 'customer-cart', 'customer-order-support', 'kitchen-board', 'kitchen-offline', 'kitchen-empty', 'staff-floor',
+  'staff-table-details', 'staff-support', 'staff-support-resolved', 'admin-tables', 'admin-new-table', 'admin-menu', 'admin-stocktake',
+  'admin-stocktake-post', 'login',
 ] as const;
 
 export interface A11yException {

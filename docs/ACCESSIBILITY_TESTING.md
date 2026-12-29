@@ -1,6 +1,6 @@
 # Accessibility testing
 
-CI opens representative screens of the built app in Chromium and scans them with [axe](https://github.com/dequelabs/axe-core) against the WCAG 2.0, 2.1 and 2.2 A and AA rules. The scans cover the customer menu, dish options and cart, the kitchen board, the staff floor and table details, the admin tables and menu pages, and login.
+CI opens representative screens of the built app in Chromium and scans them with [axe](https://github.com/dequelabs/axe-core) against the WCAG 2.0, 2.1 and 2.2 A and AA rules. The scans cover the customer menu, dish options and cart, the kitchen board, connected and offline, the staff floor and table details, customer order issue reports and the staff queue for them, the admin tables, menu and stocktake pages, and login.
 
 These scans find only part of all accessibility problems. Still test UI changes with the keyboard and, where you can, with a screen reader.
 

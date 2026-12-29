@@ -287,6 +287,9 @@ export default function AdminInventoryPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <Link href="/admin/inventory/stocktakes" className="inline-flex min-h-9 items-center rounded-lg border border-[#171717]/15 px-3 text-xs font-medium text-[#525252] hover:bg-[#f4f4f5]">
+            Stocktakes
+          </Link>
           <Link href="/admin/inventory/batches" className="inline-flex min-h-9 items-center rounded-lg border border-[#171717]/15 px-3 text-xs font-medium text-[#525252] hover:bg-[#f4f4f5]">
             Batches &amp; expiries
           </Link>

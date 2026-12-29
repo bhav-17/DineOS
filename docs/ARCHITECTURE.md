@@ -91,7 +91,7 @@ hand-rolling checks in a handler.
 
 `alerts`, `analytics`, `audit`, `auth`, `feedback`, `games`, `inventory`, `menu`,
 `notifications`, `orders`, `payments`, `receipts`, `restaurants`, `staff`,
-`tables`.
+`support`, `tables`.
 
 The `audit` domain is the owner-facing read model over `staff_audit_logs`: it
 scopes every query to the active restaurant, filters/paginates server-side and
@@ -137,6 +137,15 @@ README for the exact setup steps):
 5. `00014_atomic_pin_login_failure.sql` — adds `rpc_record_pin_login_failure()`,
    which records failed staff PIN attempts and the lockout atomically, and
    makes successful PIN completion re-check the lockout under a row lock.
+6. `00029_atomic_alert_assignment.sql` — adds `rpc_assign_alert()`, which
+   updates `alerts.assigned_to` and inserts the `ALERT_ASSIGNED` audit record
+   atomically under a row lock.
+7. `00030_order_support_requests.sql` — adds customer order issue reports and
+   their history. See [Order support requests](./ORDER_SUPPORT_REQUESTS.md).
+8. `00031_inventory_stocktakes.sql` — adds guided stock counts and variance
+   posting. See [Inventory stocktakes](./INVENTORY_STOCKTAKES.md).
+9. `00032_menu_image_lifecycle.sql` — tracks uploaded menu images and their
+   cleanup. See [Menu images](./MENU_IMAGES.md).
 
 `supabase/seed.sql` (or `npm run db:seed`) loads the demo restaurant.
 
@@ -251,6 +260,12 @@ restaurant filter), debounces bursts, and keeps a polling fallback for when the 
 (connection mode is reported as `LIVE`, `RECONNECTING` or `POLLING`), so the
 kitchen and floor views keep updating on flaky restaurant Wi-Fi. Reuse this hook instead
 of opening ad-hoc channels in components.
+
+The kitchen board adds a freshness check on top (`src/hooks/useKitchenQueue.ts`, rules in
+`src/components/kitchen/kds-connection.ts`). Its queue counts as current only after a refresh that
+was requested since the last interruption, and for at most 45 seconds. Otherwise the loaded tickets
+stay on screen marked as possibly out of date, status changes are paused, and refreshes retry with
+backoff up to every 30 seconds.
 
 ## Tests
 

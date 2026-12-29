@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, BellRing, CheckCircle2, Clock, Receipt, XCircle } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Spinner } from '@/components/ui/primitives';
+import { OrderSupportCard } from '@/components/customer/OrderSupportCard';
 import { useCart, type CartItem } from '@/contexts/CartContext';
 import { useToast } from '@/components/ui/Toast';
 import { useLocale } from '@/contexts/LocaleContext';
@@ -357,6 +358,8 @@ if (sequence === requestSequence.current) {
           </Button>
         </div>
       </Card>
+
+      <OrderSupportCard orderId={order.id} orderStatus={order.status} />
 
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-7 p-5 space-y-4">

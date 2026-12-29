@@ -407,6 +407,73 @@ export const ORDER_IDEMPOTENCY_HEADER = 'Idempotency-Key';
 export const ORDER_IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9:_-]{8,128}$/;
 
+export const DEFAULT_CUSTOMER_ORDERS_LIMIT = 50;
+export const MAX_CUSTOMER_ORDERS_LIMIT = 50;
+
+const ISO_TIMESTAMP_RE =
+  /^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/;
+
+/**
+ * Parses an ISO-8601 timestamp into UTC microseconds (BigInt) so ordering
+ * matches PostgreSQL `timestamptz` precision instead of JS millisecond truncation.
+ */
+export function parseIsoTimestampToMicros(iso: string): bigint | null {
+  const match = ISO_TIMESTAMP_RE.exec(iso.trim());
+  if (!match) return null;
+
+  const base = match[1].replace(' ', 'T');
+  const rawFraction = match[2] ?? '';
+  const rawOffset = match[3];
+  const offset =
+    rawOffset === 'Z'
+      ? 'Z'
+      : rawOffset.includes(':')
+        ? rawOffset
+        : rawOffset.length === 3
+          ? `${rawOffset}:00`
+          : `${rawOffset.slice(0, 3)}:${rawOffset.slice(3)}`;
+
+  const wholeMs = Date.parse(`${base}${offset}`);
+  if (Number.isNaN(wholeMs)) return null;
+
+  const micros = BigInt(rawFraction.slice(0, 6).padEnd(6, '0'));
+  return BigInt(wholeMs) * BigInt(1000) + micros;
+}
+
+/**
+ * Deterministic newest-first comparator matching `ORDER BY created_at DESC, id DESC`.
+ */
+export function compareOrdersNewestFirst(
+  a: { createdAt: string; id: string },
+  b: { createdAt: string; id: string }
+): number {
+  const aMicros = parseIsoTimestampToMicros(a.createdAt);
+  const bMicros = parseIsoTimestampToMicros(b.createdAt);
+
+  if (aMicros !== null && bMicros !== null) {
+    if (bMicros !== aMicros) return bMicros > aMicros ? 1 : -1;
+  } else {
+    const aMs = Date.parse(a.createdAt);
+    const bMs = Date.parse(b.createdAt);
+    const safeA = Number.isNaN(aMs) ? 0 : aMs;
+    const safeB = Number.isNaN(bMs) ? 0 : bMs;
+    if (safeB !== safeA) return safeB - safeA;
+  }
+
+  if (a.id === b.id) return 0;
+  return b.id > a.id ? 1 : -1;
+}
+
+export function dedupeAndSortCustomerOrders<T extends { id: string; createdAt: string }>(
+  orders: readonly T[]
+): T[] {
+  const byId = new Map<string, T>();
+  for (const order of orders) {
+    byId.set(order.id, order);
+  }
+  return Array.from(byId.values()).sort(compareOrdersNewestFirst);
+}
+
 export interface CanonicalOrderItemInput {
   menuItemId: string;
   quantity: number;

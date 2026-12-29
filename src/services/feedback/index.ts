@@ -17,55 +17,111 @@ import type {
   DbRestaurantTableRow,
 } from '@/types/database';
 
+const DEFAULT_FEEDBACK_PAGE_LIMIT = 20;
+const MAX_FEEDBACK_PAGE_LIMIT = 50;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function encodeFeedbackCursor(createdAt: string, id: string): string {
+  return Buffer.from(JSON.stringify({ createdAt, id }), 'utf8').toString('base64url');
+}
+
+export function decodeFeedbackCursor(cursor: string): { createdAt: string; id: string } {
+  try {
+    const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as {
+      createdAt?: unknown;
+      id?: unknown;
+    };
+    if (
+      typeof parsed?.createdAt !== 'string' ||
+      typeof parsed?.id !== 'string' ||
+      Number.isNaN(Date.parse(parsed.createdAt)) ||
+      !UUID_RE.test(parsed.id)
+    ) {
+      throw new Error('Invalid cursor');
+    }
+    return { createdAt: parsed.createdAt, id: parsed.id };
+  } catch {
+    throw new DomainError('Invalid pagination cursor.', 400);
+  }
+}
+
 export async function getCustomerFeedbackWorkspace(params: {
   tableSessionId?: string | null;
   customerId?: string | null;
   guestSessionId?: string | null;
+  cursor?: string | null;
+  limit?: number | null;
 }) {
   const db = requireSupabaseDb();
+  const limit =
+    params.limit == null
+      ? DEFAULT_FEEDBACK_PAGE_LIMIT
+      : Math.floor(Number(params.limit));
+
+  if (!Number.isFinite(limit) || limit < 1 || limit > MAX_FEEDBACK_PAGE_LIMIT) {
+    throw new DomainError(
+      `Pagination limit must be between 1 and ${MAX_FEEDBACK_PAGE_LIMIT}.`,
+      400
+    );
+  }
+
+  const decodedCursor = params.cursor ? decodeFeedbackCursor(params.cursor) : null;
+  const fetchLimit = limit + 1;
+  const cursorFilter = decodedCursor
+    ? `created_at.lt.${decodedCursor.createdAt},and(created_at.eq.${decodedCursor.createdAt},id.lt.${decodedCursor.id})`
+    : null;
 
   const queries: Array<PromiseLike<DbOrderRow[]>> = [];
   if (params.tableSessionId) {
+    let q = db
+      .from('orders')
+      .select('*')
+      .eq('table_session_id', params.tableSessionId)
+      .in('status', ['SERVED', 'COMPLETED']);
+    if (cursorFilter) q = q.or(cursorFilter);
     queries.push(
-      db
-        .from('orders')
-        .select('*')
-        .eq('table_session_id', params.tableSessionId)
-        .in('status', ['SERVED', 'COMPLETED'])
+      q
         .order('created_at', { ascending: false })
-        .limit(20)
+        .order('id', { ascending: false })
+        .limit(fetchLimit)
         .returns<DbOrderRow[]>()
         .then((res) => unwrapList(res, 'fbOrdersBySession'))
     );
   }
   if (params.customerId) {
+    let q = db
+      .from('orders')
+      .select('*')
+      .eq('customer_id', params.customerId)
+      .in('status', ['SERVED', 'COMPLETED']);
+    if (cursorFilter) q = q.or(cursorFilter);
     queries.push(
-      db
-        .from('orders')
-        .select('*')
-        .eq('customer_id', params.customerId)
-        .in('status', ['SERVED', 'COMPLETED'])
+      q
         .order('created_at', { ascending: false })
-        .limit(20)
+        .order('id', { ascending: false })
+        .limit(fetchLimit)
         .returns<DbOrderRow[]>()
         .then((res) => unwrapList(res, 'fbOrdersByCustomer'))
     );
   }
   if (params.guestSessionId) {
+    let q = db
+      .from('orders')
+      .select('*')
+      .eq('guest_session_id', params.guestSessionId)
+      .in('status', ['SERVED', 'COMPLETED']);
+    if (cursorFilter) q = q.or(cursorFilter);
     queries.push(
-      db
-        .from('orders')
-        .select('*')
-        .eq('guest_session_id', params.guestSessionId)
-        .in('status', ['SERVED', 'COMPLETED'])
+      q
         .order('created_at', { ascending: false })
-        .limit(20)
+        .order('id', { ascending: false })
+        .limit(fetchLimit)
         .returns<DbOrderRow[]>()
         .then((res) => unwrapList(res, 'fbOrdersByGuest'))
     );
   }
 
-  if (queries.length === 0) return { orders: [] };
+  if (queries.length === 0) return { orders: [], nextCursor: null, hasMore: false };
 
   const sets = await Promise.all(queries);
   const byId = new Map<string, DbOrderRow>();
@@ -73,11 +129,21 @@ export async function getCustomerFeedbackWorkspace(params: {
     for (const row of list) byId.set(row.id, row);
   }
 
-  const eligibleOrders = Array.from(byId.values())
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .slice(0, 20);
+  const sorted = Array.from(byId.values()).sort((a, b) => {
+    const timeDiff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    const isoDiff = b.created_at.localeCompare(a.created_at);
+    if (isoDiff !== 0) return isoDiff;
+    return b.id.localeCompare(a.id);
+  });
 
-  if (eligibleOrders.length === 0) return { orders: [] };
+  const hasMore = sorted.length > limit;
+  const eligibleOrders = sorted.slice(0, limit);
+  const lastOrder = eligibleOrders[eligibleOrders.length - 1];
+  const nextCursor =
+    hasMore && lastOrder ? encodeFeedbackCursor(lastOrder.created_at, lastOrder.id) : null;
+
+  if (eligibleOrders.length === 0) return { orders: [], nextCursor: null, hasMore: false };
 
   const orderIds = eligibleOrders.map((o) => o.id);
   const restIds = Array.from(new Set(eligibleOrders.map((o) => o.restaurant_id)));
@@ -124,6 +190,8 @@ export async function getCustomerFeedbackWorkspace(params: {
       createdAt: o.created_at,
       feedback: fbByOrder.get(o.id) ?? null,
     })),
+    nextCursor,
+    hasMore,
   };
 }
 

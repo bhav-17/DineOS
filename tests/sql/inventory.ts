@@ -9,6 +9,7 @@ export const INVENTORY_MIGRATIONS = [
   '00015_inventory_wastage_reporting.sql',
   '00025_ingredient_batch_expiry.sql',
   '00027_stock_movement_sign_checks.sql',
+  '00031_inventory_stocktakes.sql',
 ];
 
 export async function setupInventorySchema(db: Db) {

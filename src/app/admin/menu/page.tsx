@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Archive, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { Archive, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import { MenuCsvPanel } from '@/components/admin/MenuCsvPanel';
+import { MenuImageField } from '@/components/admin/MenuImageField';
 import { formatINR } from '@/lib/utils';
 import type { AvailabilityWindow, Weekday } from '@/services/menu/availability';
 
@@ -70,6 +71,8 @@ export default function AdminMenuPage() {
   const [editing, setEditing] = useState<MenuItemRow | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  // Images stored while the form is open.
+  const uploadedImages = useRef<string[]>([]);
 
   const [form, setForm] = useState({
     categoryId: '',
@@ -155,24 +158,18 @@ export default function AdminMenuPage() {
     setModalOpen(true);
   };
 
-  const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append('file', file);
-      const res = await fetch('/api/admin/menu/upload', { method: 'POST', body: fd });
-      const json = await res.json();
-      if (!res.ok) {
-        toast({ title: json.error || 'Image upload failed', kind: 'error' });
-        return;
-      }
-      setForm((prev) => ({ ...prev, imageUrl: json.url }));
-      toast({ title: 'Image uploaded to menu storage', kind: 'success' });
-    } finally {
-      setUploading(false);
-    }
+  const closeModal = () => {
+    setModalOpen(false);
+    setUploading(false);
+    const imageIds = uploadedImages.current;
+    uploadedImages.current = [];
+    if (imageIds.length === 0) return;
+    // The server keeps the one that was saved. Leftovers of a failed call go with a later upload.
+    void fetch('/api/admin/menu/upload', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageIds }),
+    }).catch(() => undefined);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -214,7 +211,7 @@ export default function AdminMenuPage() {
         return;
       }
       toast({ title: editing ? 'Dish updated' : 'Dish added to menu', kind: 'success' });
-      setModalOpen(false);
+      closeModal();
       await loadData();
     } finally {
       setSubmitting(false);
@@ -401,7 +398,7 @@ export default function AdminMenuPage() {
 
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={closeModal}
         title={editing ? `Edit ${editing.name}` : 'Add menu dish'}
         description="Menu changes do not alter historical order snapshots."
       >
@@ -468,26 +465,12 @@ export default function AdminMenuPage() {
             />
           </div>
 
-          <div className="space-y-2">
-            <Input
-              label="Image URL (optional)"
-              type="url"
-              value={form.imageUrl}
-              onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-              placeholder="https://..."
-            />
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#171717]/15 px-3 py-1.5 text-xs font-medium text-[#525252] hover:bg-[#fafafa]">
-              <Upload className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>{uploading ? 'Uploading...' : 'Upload image to storage'}</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={uploading}
-                onChange={handleUploadImage}
-                className="sr-only"
-              />
-            </label>
-          </div>
+          <MenuImageField
+            value={form.imageUrl}
+            onChange={(imageUrl) => setForm((prev) => ({ ...prev, imageUrl }))}
+            onUploaded={(id) => uploadedImages.current.push(id)}
+            onBusyChange={setUploading}
+          />
 
           <div className="grid gap-2 sm:grid-cols-3 text-xs">
             {[
@@ -693,10 +676,10 @@ export default function AdminMenuPage() {
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
+            <Button type="button" variant="outline" onClick={closeModal}>
               Cancel
             </Button>
-            <Button type="submit" loading={submitting}>
+            <Button type="submit" loading={submitting} disabled={uploading}>
               Save dish
             </Button>
           </div>

@@ -9,6 +9,8 @@ export default async function StaffRequestsPage() {
     <FloorDashboardClient
       restaurantId={actor.restaurantId}
       authMethod={actor.authMethod}
+      currentUserId={actor.userId}
+      currentRole={actor.role}
       mode="requests"
     />
   );

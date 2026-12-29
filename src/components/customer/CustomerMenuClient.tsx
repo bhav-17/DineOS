@@ -24,6 +24,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useLocale } from '@/contexts/LocaleContext';
 import { localizedField, type LanguageConfig, type MenuTranslations } from '@/lib/i18n/locales';
 import { useCart, type CartCustomization } from '@/contexts/CartContext';
+import { menuCardImageUrl } from '@/lib/menu-images';
 import { cn, formatINR } from '@/lib/utils';
 
 interface CategoryRow {
@@ -877,7 +878,7 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                   {item.imageUrl ? (
                     <div className="relative aspect-[4/3] w-full bg-[#f4f4f5]">
                       <Image
-                        src={item.imageUrl}
+                        src={menuCardImageUrl(item.imageUrl)}
                         alt=""
                         fill
                         sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
@@ -1042,6 +1043,11 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
       >
         {customTarget && (
           <div className="space-y-5">
+            {customTarget.imageUrl && (
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-[#f4f4f5]">
+                <Image src={customTarget.imageUrl} alt="" fill sizes="(max-width: 640px) 100vw, 32rem" className="object-cover" />
+              </div>
+            )}
             {customError && (
               <p ref={customErrorRef} tabIndex={-1} role="alert" id="customer-customization-error" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
                 {customError}

@@ -10,6 +10,7 @@ import {
   Lock,
   Receipt,
   RefreshCw,
+  UserCheck,
   Users,
   Utensils,
 } from 'lucide-react';
@@ -17,7 +18,12 @@ import { Badge, Button, Card, EmptyState, Modal, Select, Spinner } from '@/compo
 import { useToast } from '@/components/ui/Toast';
 import { useRestaurantRealtime } from '@/hooks/useRestaurantRealtime';
 import { useNotificationDelivery } from '@/hooks/useNotificationDelivery';
+import type { MemberRole } from '@/lib/permissions/rbac';
 import { cn, elapsedLabel, formatDateTime, formatINR } from '@/lib/utils';
+import {
+  formatAssigneeDisplayName,
+  isRoleRecipientForAlertType,
+} from '@/services/alerts/logic';
 import { ORDER_STATUS_LABELS, type OrderStatus } from '@/services/orders/logic';
 
 interface FloorOrderItem {
@@ -56,6 +62,8 @@ interface FloorAlert {
   title: string;
   description: string;
   relatedEntityId: string | null;
+  assignedTo?: string | null;
+  assignedToName?: string | null;
   createdAt: string;
 }
 
@@ -106,10 +114,14 @@ function alertBadgeMeta(type: FloorAlert['type']): { label: string; tone: 'red' 
 export function FloorDashboardClient({
   restaurantId,
   authMethod,
+  currentUserId,
+  currentRole,
   mode = 'grid',
 }: {
   restaurantId: string;
   authMethod: 'SUPABASE' | 'PIN';
+  currentUserId?: string;
+  currentRole?: MemberRole;
   mode?: 'grid' | 'requests' | 'orders';
 }) {
   const { toast } = useToast();
@@ -208,6 +220,34 @@ export function FloorDashboardClient({
         title: action === 'ACKNOWLEDGE' ? 'Request acknowledged' : 'Request resolved',
         kind: 'success',
       });
+      await loadFloor();
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAssignToMe = async (alert: FloorAlert) => {
+    if (!currentUserId) return;
+    setBusyKey(`alert:${alert.id}`);
+    try {
+      const res = await fetch(`/api/staff/alerts/${alert.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'ASSIGN',
+          assigneeUserId: currentUserId,
+          expectedAssigneeId: null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: json.error || 'Could not assign alert', kind: 'error' });
+        if (res.status === 409) {
+          await loadFloor();
+        }
+        return;
+      }
+      toast({ title: 'Alert assigned to you', kind: 'success' });
       await loadFloor();
     } finally {
       setBusyKey(null);
@@ -463,9 +503,32 @@ export function FloorDashboardClient({
                         </div>
                         <p className="text-sm font-semibold text-[#171717]">{alert.title}</p>
                         <p className="text-xs text-[#525252]">{alert.description}</p>
+                        <p className="inline-flex items-center gap-1 text-[11px] text-[#525252]">
+                          <UserCheck className="h-3 w-3 text-[#737373]" strokeWidth={1.75} />
+                          <span className={alert.assignedTo ? 'font-medium text-[#171717]' : 'text-[#737373]'}>
+                            {formatAssigneeDisplayName(
+                              alert.assignedTo ?? null,
+                              alert.assignedToName
+                            )}
+                          </span>
+                        </p>
                       </div>
 
-                      <div className="flex items-center gap-2 border-t border-[#171717]/8 pt-2.5">
+                      <div className="flex flex-wrap items-center gap-2 border-t border-[#171717]/8 pt-2.5">
+                        {alert.status !== 'RESOLVED' &&
+                          !alert.assignedTo &&
+                          currentUserId &&
+                          currentRole &&
+                          isRoleRecipientForAlertType(alert.type, currentRole) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              loading={busyKey === `alert:${alert.id}`}
+                              onClick={() => void handleAssignToMe(alert)}
+                            >
+                              Assign to me
+                            </Button>
+                          )}
                         {alert.status === 'OPEN' && (
                           <Button
                             size="sm"

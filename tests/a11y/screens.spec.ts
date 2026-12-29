@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 import type { CustomerContextPayload } from '@/components/customer/CustomerShell';
-import { api, NOW } from './data';
+import { api, NOW, stocktake } from './data';
 import { exceptions } from './exceptions';
 import { screenFailures, SCREENS } from './policy';
 
@@ -108,12 +108,42 @@ test.describe('customer', () => {
   });
 });
 
+test.describe('order issues', () => {
+  test('customer report and form', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await page.goto('/customer/orders/order-2');
+    await expect(page.getByText('Your naan is on the way.')).toBeVisible();
+    await expect(page.getByLabel('Describe the problem')).toBeVisible();
+    await check(page, 'customer-order-support');
+  });
+
+  test('staff queue and resolved view', async ({ page }) => {
+    await signIn(page, 'WAITER');
+    await page.goto('/staff/support');
+    await expect(page.getByRole('heading', { name: 'Missing item · Order #2' })).toBeVisible();
+    await check(page, 'staff-support');
+
+    const data = api['/api/staff/support-requests'] as { requests: object[] };
+    await page.route('**/api/staff/support-requests?view=resolved', (route) =>
+      route.fulfill({ json: { ...data, requests: data.requests.map((r) => ({ ...r, status: 'RESOLVED' })) } })
+    );
+    await page.getByLabel('Show').selectOption('resolved');
+    await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible();
+    await check(page, 'staff-support-resolved');
+  });
+});
+
 test.describe('kitchen', () => {
   test('board with tickets', async ({ page }) => {
     await signIn(page, 'KITCHEN');
     await page.goto('/kitchen');
     await expect(page.getByText('Test Biryani').first()).toBeVisible();
     await check(page, 'kitchen-board');
+
+    await page.context().setOffline(true);
+    await expect(page.getByText('Offline', { exact: true })).toBeVisible();
+    await expect(page.getByText('Test Biryani').first()).toBeVisible();
+    await check(page, 'kitchen-offline');
   });
 
   test('board with no orders', async ({ page }) => {
@@ -157,6 +187,21 @@ test.describe('admin', () => {
     await page.goto('/admin/menu');
     await expect(page.getByText('Test Biryani')).toBeVisible();
     await check(page, 'admin-menu');
+  });
+
+  test('stocktake counting and posting', async ({ page }) => {
+    await page.goto('/admin/inventory/stocktakes');
+    await page.getByRole('button', { name: 'Continue stocktake' }).click();
+    await expect(page.getByLabel('Counted Basmati rice (kg)')).toBeVisible();
+    await check(page, 'admin-stocktake');
+
+    await page.route('**/api/admin/inventory/stocktakes/stocktake-1', (route) =>
+      route.fulfill({ json: { stocktake: { ...stocktake, status: 'SUBMITTED', submittedAt: NOW } } })
+    );
+    await page.getByRole('button', { name: 'Submit for review' }).click();
+    await page.getByRole('button', { name: 'Post to stock' }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await check(page, 'admin-stocktake-post');
   });
 });
 

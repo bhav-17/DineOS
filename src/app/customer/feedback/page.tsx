@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Star } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Select, Spinner } from '@/components/ui/primitives';
@@ -64,8 +64,12 @@ export default function CustomerFeedbackPage() {
   const { toast } = useToast();
   const { t } = useLocale();
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [orders, setOrders] = useState<EligibleOrder[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState('');
+  const selectedOrderIdRef = useRef('');
   const [overallRating, setOverallRating] = useState(5);
   const [foodRating, setFoodRating] = useState(5);
   const [serviceRating, setServiceRating] = useState(5);
@@ -99,15 +103,52 @@ export default function CustomerFeedbackPage() {
       if (res.ok) {
         const list: EligibleOrder[] = json.orders || [];
         setOrders(list);
-        if (list[0]) {
-          setSelectedOrderId((prev) => prev || list[0].id);
-          syncFormForOrder(list[0]);
+        setNextCursor(json.nextCursor ?? null);
+        setHasMore(Boolean(json.hasMore));
+        if (list.length > 0) {
+          const target = list.find((o) => o.id === selectedOrderIdRef.current) ?? list[0];
+          setSelectedOrderId(target.id);
+          syncFormForOrder(target);
         }
       }
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const loadMoreOrders = async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(
+        `/api/customer/feedback?cursor=${encodeURIComponent(nextCursor)}`,
+        { cache: 'no-store' }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        toast({ title: json?.error || 'Could not load more orders', kind: 'error' });
+        return;
+      }
+      const incoming: EligibleOrder[] = json.orders || [];
+      setOrders((prev) => {
+        const seen = new Set(prev.map((o) => o.id));
+        const merged = [...prev];
+        for (const item of incoming) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            merged.push(item);
+          }
+        }
+        return merged;
+      });
+      setNextCursor(json.nextCursor ?? null);
+      setHasMore(Boolean(json.hasMore));
+    } catch {
+      toast({ title: 'Could not load more orders', kind: 'error' });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => void loadWorkspace(), 0);
@@ -179,6 +220,7 @@ export default function CustomerFeedbackPage() {
               value={selectedOrderId}
               onChange={(e) => {
                 const nextId = e.target.value;
+                selectedOrderIdRef.current = nextId;
                 setSelectedOrderId(nextId);
                 syncFormForOrder(orders.find((o) => o.id === nextId));
               }}
@@ -189,6 +231,19 @@ export default function CustomerFeedbackPage() {
                 </option>
               ))}
             </Select>
+            {hasMore && (
+              <div className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={loadingMore}
+                  onClick={loadMoreOrders}
+                >
+                  Load older orders
+                </Button>
+              </div>
+            )}
 
             {selectedOrder?.feedback && (
               <Badge tone="blue">

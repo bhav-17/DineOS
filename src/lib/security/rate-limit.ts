@@ -45,6 +45,7 @@ export const RATE_LIMIT_POLICIES = {
   pinLogin: { name: 'auth:pin-login', limit: 15, windowSeconds: 300 },
   qrJoin: { name: 'table:qr-join', limit: 60, windowSeconds: 300 },
   customerRequest: { name: 'customer:request', limit: 12, windowSeconds: 300 },
+  supportRequest: { name: 'customer:support-request', limit: 6, windowSeconds: 600 },
   placeOrder: { name: 'orders:place', limit: 20, windowSeconds: 300 },
   paymentCreateOrder: { name: 'payments:create-order', limit: 20, windowSeconds: 300 },
   paymentVerify: { name: 'payments:verify', limit: 30, windowSeconds: 300 },

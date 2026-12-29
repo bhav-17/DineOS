@@ -25,10 +25,12 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `POST /api/customer/games/[gameId]/move` | Submit a game move | game-specific move; see game service | {game} | Active dining session |
 | `POST /api/customer/games/[gameId]/respond` | Respond to an invitation | respondGame | {game} | Active dining session |
 | `GET /api/customer/menu` | Browse menu | slug optional for public browsing | restaurant (with isOpen), categories, items, canOrder | Public or dining context |
-| `GET /api/customer/orders` | List customer orders | — | orders, activeSessionId | Customer or dining context |
+| `GET /api/customer/orders` | List customer orders | cursor, limit (1–50, default 50) optional | orders, activeSessionId, nextCursor, hasMore | Customer or dining context |
 | `POST /api/customer/orders` | Place a table order | placeOrder | {order} (201), 409 outside opening hours | Active dining session |
 | `GET /api/customer/orders/[orderId]` | Get order detail | orderId | {order} | Customer or dining context |
 | `POST /api/customer/orders/[orderId]/cancel` | Cancel an eligible order | orderId | {order} | Customer or dining context |
+| `GET /api/customer/orders/[orderId]/support-requests` | List order issue reports | orderId | {requests, reportableCategories} | Customer or dining context |
+| `POST /api/customer/orders/[orderId]/support-requests` | Report a problem with an order | createSupportRequest | {id, replayed} (201, or 200 when replayed) | Customer or dining context |
 | `GET /api/customer/profile` | Read customer profile | — | {profile} | Customer account |
 | `PATCH /api/customer/profile` | Update customer profile | customerProfileUpdate | {profile} | Customer account |
 | `GET /api/customer/requests` | List table requests | — | {requests} | Dining context |
@@ -45,8 +47,10 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | Method and path | Purpose | Request | Success response | Access |
 |---|---|---|---|---|
 | `GET /api/staff/floor` | Load floor overview | — | tables, orders, alerts | Staff: OWNER, MANAGER, WAITER · ORDERS_VIEW |
-| `GET /api/staff/alerts` | List floor alerts | includeResolved=true optional | {alerts} | Staff: OWNER, MANAGER, WAITER · ALERTS_MANAGE |
-| `PATCH /api/staff/alerts/[alertId]` | Acknowledge or resolve alert | alertAction | {alert} | Staff: OWNER, MANAGER, WAITER · ALERTS_MANAGE |
+| `GET /api/staff/alerts` | List floor alerts | includeResolved=true optional | {alerts, currentActor, assignableStaff} | Staff: OWNER, MANAGER, WAITER · ALERTS_MANAGE |
+| `PATCH /api/staff/alerts/[alertId]` | Acknowledge, resolve, or assign alert | alertAction | {alert} | Staff: OWNER, MANAGER, WAITER · ALERTS_MANAGE |
+| `GET /api/staff/support-requests` | List order issue reports | view=open or resolved | {requests, currentUserId, canAssignOthers, assignableStaff} | Staff: OWNER, MANAGER, WAITER · ALERTS_MANAGE |
+| `PATCH /api/staff/support-requests/[requestId]` | Assign, reply to, note, resolve or reopen a report | supportRequestAction | {request} | Staff: OWNER, MANAGER, WAITER · ALERTS_MANAGE |
 | `POST /api/staff/orders/[orderId]/confirm-cash` | Confirm cash collection | confirmCashPayment optional | payment confirmation result | Staff: OWNER, MANAGER, WAITER · PAYMENTS_CONFIRM_CASH |
 | `GET /api/staff` | List staff and invitations | — | staff workspace | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 | `POST /api/staff` | Invite staff | staffInvite | invitation result (201) | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
@@ -74,7 +78,8 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `PATCH /api/admin/menu/[itemId]` | Update menu item | partial menuItem | {item} | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `DELETE /api/admin/menu/[itemId]` | Remove menu item | itemId | {item} | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `PATCH /api/admin/menu/translations` | Update menu translations | menuTranslationUpdate | {ok,id} | Staff: OWNER, MANAGER · MENU_MANAGE |
-| `POST /api/admin/menu/upload` | Upload menu image | multipart file (up to 5 MB) | {url} | Staff: OWNER, MANAGER · MENU_MANAGE |
+| `POST /api/admin/menu/upload` | Upload menu image | multipart file (up to 5 MB) | {id, url, cardUrl} | Staff: OWNER, MANAGER · MENU_MANAGE |
+| `DELETE /api/admin/menu/upload` | Discard uploaded images that no dish uses | {imageIds: uuid[] (1–50)} | 204, no content | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `GET /api/admin/menu/csv` | Download menu CSV | download=template or export | CSV attachment | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `POST /api/admin/menu/csv` | Preview or apply CSV import | {csv: string, mode: preview or apply} | {preview} or {report} | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `GET /api/admin/orders` | List paginated orders | status, paymentStatus, search, from, to, page, pageSize (10–100) | orders, total, page, pageSize | Staff: OWNER, MANAGER · ORDERS_VIEW |
@@ -94,6 +99,10 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `POST /api/admin/inventory` | Create ingredient | createIngredient | {ingredient} (201) | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
 | `POST /api/admin/inventory/[ingredientId]/adjust` | Record stock movement | adjustStock | movement result | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
 | `GET /api/admin/inventory/export` | Download inventory CSV | type=stock or movements; from,to optional | CSV attachment | Staff: OWNER, MANAGER, KITCHEN · INVENTORY_VIEW |
+| `GET /api/admin/inventory/stocktakes` | List recent stocktakes | — | {stocktakes} | Staff: OWNER, MANAGER · INVENTORY_VIEW |
+| `POST /api/admin/inventory/stocktakes` | Start a stocktake | createStocktake | {id, replayed} (201, or 200 when replayed) | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
+| `GET /api/admin/inventory/stocktakes/[stocktakeId]` | Get a stocktake with its lines | stocktakeId | {stocktake} | Staff: OWNER, MANAGER · INVENTORY_VIEW |
+| `PATCH /api/admin/inventory/stocktakes/[stocktakeId]` | Save counts, submit, reopen, post or cancel | stocktakeAction | {stocktake} | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
 | `POST /api/admin/recipes` | Create or update recipe | upsertRecipe | {recipe} | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
 
 ### Shared
@@ -134,12 +143,13 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 Named request schemas below correspond to exports in [schemas.ts](../src/lib/validations/schemas.ts). A question mark means optional. Update endpoints use partial schemas where indicated. Amounts named `Paise` are integer minor units.
 
 - **adjustStock** — `{ movementType: RESTOCK / ADJUSTMENT / WASTAGE; quantityDelta: number; lowStockThreshold?: number [0–…]; notes?: string […–300] }`
-- **alertAction** — `{ action: ACKNOWLEDGE / RESOLVE }`
+- **alertAction** — `{ action: ACKNOWLEDGE / RESOLVE }` or `{ action: ASSIGN; assigneeUserId: uuid; expectedAssigneeId: uuid or null }` (`OWNER`/`MANAGER` with `ALERTS_MANAGE` can assign or reassign unresolved alerts to active eligible members; `WAITER` can only self-assign unassigned, unresolved alerts routed to waiters)
 - **confirmCashPayment** — `{ collectedAmountPaise?: integer (> 0); notes?: string […–300] }`
 - **createBillSplit** — `{ splitType: EQUAL / ITEM_BASED / CUSTOM; participants: array of { participantName: string [1–80]; amountDuePaise?: integer (> 0); items?: array of { orderItemId: uuid; quantityAllocated: number (> 0) } } [2–20 items] }`
 - **createGame** — `{ gameType: TIC_TAC_TOE / TRIVIA / ROCK_PAPER_SCISSORS / CONNECT_FOUR; mode?: SAME_TABLE / CROSS_TABLE = "SAME_TABLE"; invitedTableId?: uuid; displayName?: string [1–40] }`
 - **createIngredient** — `{ name: string [2–100]; sku?: string […–40] or ; unit: string [1–20]; costPerUnitPaise?: integer [0–9007199254740991] = 0; supplier?: string […–120] or ; initialQuantity?: number [0–…] = 0; lowStockThreshold?: number [0–…] = 0 }`
 - **createRazorpayOrder** — `{ orderId: uuid; splitParticipantId?: uuid }`
+- **createSupportRequest** — `{ category: MISSING_ITEM / INCORRECT_ITEM / DELAY / PAYMENT / OTHER; description: string [1–500]; idempotencyKey: string [8–128] }`
 - **createTable** — `{ tableNumber: string [1–24]; section?: string […–60] = "Main"; capacity?: integer [1–40] = 4 }`
 - **customerProfileUpdate** — `{ fullName: string [2–120]; phone?: string [7–25] or  }`
 - **customerRequest** — `{ type: CALL_WAITER / BILL_REQUEST; note?: string […–240] }`
@@ -155,6 +165,9 @@ Named request schemas below correspond to exports in [schemas.ts](../src/lib/val
 - **staffInvite** — `{ fullName: string [2–120]; email?: email or ; phone?: string [7–25] or ; role: OWNER / MANAGER / WAITER / KITCHEN; department?: string […–80] or ; assignedSection?: string […–80] or ; permissions?: array of string = [] }`
 - **staffUpdate** — `{ fullName?: string [2–120]; role?: OWNER / MANAGER / WAITER / KITCHEN; department?: string […–80] or null; assignedSection?: string […–80] or null; permissions?: array of string; status?: ACTIVE / SUSPENDED / REVOKED }`
 - **submitFeedback** — `{ orderId: uuid; overallRating: integer [1–5]; foodRating: integer [1–5]; serviceRating: integer [1–5]; waitTimeRating: integer [1–5]; review?: string […–1000] or ; isComplaint?: boolean = false }`
+- **supportRequestAction** — `{ action: ASSIGN; expectedVersion: integer (> 0); assigneeUserId: uuid }` or `{ action: RESPOND / ADD_NOTE; expectedVersion: integer (> 0); message: string [1–1000] }` or `{ action: RESOLVE; expectedVersion: integer (> 0); message?: string […–1000] }` or `{ action: REOPEN; expectedVersion: integer (> 0) }`
+- **createStocktake** — `{ requestId: uuid; ingredientIds?: uuid[] (1–5000); notes?: string […–500] }`
+- **stocktakeAction** — `{ action: SAVE_COUNTS; counts: { lineId: uuid; expectedVersion: integer (> 0); countedQuantity?: number (>= 0, 3 decimals) or null; note?: string […–300] or null }[] }` or `{ action: SUBMIT / REOPEN / CANCEL; expectedVersion: integer (> 0) }` or `{ action: POST; expectedVersion: integer (> 0); confirmMaterialVariances?: boolean }`
 - **updateOrderStatus** — `{ status: ACCEPTED / PREPARING / READY / SERVED / COMPLETED / CANCELLED; notes?: string […–300] }`
 - **updateTable** — `{ tableNumber?: string [1–24]; section?: string […–60]; capacity?: integer [1–40]; isActive?: boolean; assignedWaiterId?: uuid or null }`
 - **upsertRecipe** — `{ menuItemId: uuid; instructions?: string […–1000] or ; ingredients: array of { ingredientId: uuid; quantityRequired: number (> 0) } }`

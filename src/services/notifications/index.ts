@@ -4,7 +4,7 @@ import { ORDER_STATUS_LABELS } from '@/services/orders/logic';
 import { requireSupabaseDb, unwrapList, unwrapMaybe, unwrapVoid } from '@/lib/db';
 import type { MemberRole } from '@/lib/permissions/rbac';
 import { mapNotification } from '@/lib/supabase/mappers';
-import type { DbNotificationRow, DbOrderRow } from '@/types/database';
+import type { DbNotificationRow, DbOrderRow, DbSupportRequestRow } from '@/types/database';
 import { notificationDelivery, parseWorkflowPreferences, resolvePreferences, workflowForNotification } from './preferences';
 
 const customerType = 'CUSTOMER_ORDER_STATUS';
@@ -27,6 +27,34 @@ export async function notifyOrderCustomer(
     }, { onConflict: 'id', ignoreDuplicates: true }), 'notifyOrderCustomer');
   } catch (error) {
     console.error('[Customer order notification]', error);
+  }
+}
+
+const supportUpdates = {
+  RESPOND: 'The restaurant replied to your report.',
+  RESOLVE: 'Your report was marked as resolved.',
+  REOPEN: 'Your report was reopened.',
+};
+
+/** Points at the order, without the message text. Guests have no account and see updates on the order page. */
+export async function notifySupportCustomer(
+  request: Pick<DbSupportRequestRow, 'id' | 'order_id' | 'restaurant_id' | 'customer_id' | 'version'>,
+  action: keyof typeof supportUpdates
+) {
+  if (!request.customer_id) return;
+  try {
+    unwrapVoid(await requireSupabaseDb().from('notifications').upsert({
+      id: uuidv5(`dineos:support:${request.id}:${request.version}`, uuidv5.URL),
+      restaurant_id: request.restaurant_id,
+      user_id: request.customer_id,
+      // The customer feed only lists this type.
+      type: customerType,
+      title: 'Order issue',
+      body: supportUpdates[action],
+      link: `/customer/orders/${request.order_id}`,
+    }, { onConflict: 'id', ignoreDuplicates: true }), 'notifySupportCustomer');
+  } catch (error) {
+    console.error('[Customer support notification]', error);
   }
 }
 
