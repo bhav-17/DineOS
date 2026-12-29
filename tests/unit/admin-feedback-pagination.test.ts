@@ -177,4 +177,50 @@ describe('Admin Feedback Pagination & Complete Analytics (#138)', () => {
     expect(empty.pagination.hasMore).toBe(false);
     expect(empty.pagination.nextCursor).toBeNull();
   });
+
+  it('batches analytics beyond the 1,000-row Supabase limit (1,005 records)', async () => {
+    const original = [...mocks.feedback];
+    const baseTime = new Date('2026-12-02T00:00:00.000Z').getTime();
+    mocks.feedback.length = 0;
+    for (let i = 1; i <= 1005; i++) {
+      const isOldComplaint = i <= 5;
+      mocks.feedback.push({
+        id: `00000000-0000-4000-9000-${String(i).padStart(12, '0')}`,
+        restaurant_id: restaurantId,
+        order_id: `10000000-0000-4000-9000-${String(i).padStart(12, '0')}`,
+        customer_id: null,
+        guest_session_id: null,
+        overall_rating: isOldComplaint ? 1 : 5,
+        food_rating: isOldComplaint ? 1 : 5,
+        service_rating: isOldComplaint ? 1 : 5,
+        wait_time_rating: isOldComplaint ? 1 : 5,
+        review: isOldComplaint ? 'Cold' : 'Great',
+        is_complaint: isOldComplaint,
+        edit_count: 0,
+        created_at: new Date(baseTime + i * 1000).toISOString(),
+        updated_at: new Date(baseTime + i * 1000).toISOString(),
+      });
+    }
+
+    try {
+      const page1 = await listAdminFeedback(restaurantId, { limit: 100 });
+      expect(page1.analytics.count).toBe(1005);
+      expect(page1.analytics.complaintsCount).toBe(5);
+      expect(page1.analytics.averageOverall).toBe(4.98);
+      expect(page1.feedback).toHaveLength(100);
+      expect(page1.pagination.hasMore).toBe(true);
+
+      const page2 = await listAdminFeedback(restaurantId, {
+        cursor: page1.pagination.nextCursor,
+        limit: 100,
+      });
+      expect(page2.analytics.count).toBe(1005);
+      expect(page2.feedback).toHaveLength(100);
+      const overlap = page2.feedback.filter((r) => page1.feedback.some((p) => p.id === r.id));
+      expect(overlap).toHaveLength(0);
+    } finally {
+      mocks.feedback.length = 0;
+      mocks.feedback.push(...original);
+    }
+  });
 });
