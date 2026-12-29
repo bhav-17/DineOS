@@ -60,6 +60,23 @@ export interface OpeningHoursConfig {
   sun: string;
 }
 
+export type TaxRoundingMode = 'HALF_UP' | 'HALF_EVEN' | 'FLOOR' | 'CEIL';
+export type ItemTaxClassification = 'STANDARD' | 'REDUCED' | 'ZERO_RATED' | 'EXEMPT';
+
+export interface ItemTaxRule {
+  id: string;
+  label: string;
+  enabled: boolean;
+  taxCategory: ItemTaxClassification;
+  ratePercent: number;
+  cgstPercent?: number;
+  sgstPercent?: number;
+  menuItemIds?: string[];
+  categoryIds?: string[];
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+}
+
 export interface TaxConfig {
   taxRatePercent: number;
   serviceChargePercent: number;
@@ -68,6 +85,10 @@ export interface TaxConfig {
   cgstPercent?: number;
   sgstPercent?: number;
   pricesIncludeTax?: boolean;
+  roundingMode?: TaxRoundingMode;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  taxRules?: ItemTaxRule[];
   serviceChargeApplyAfterDiscount?: boolean;
   discountRules?: Array<{ id: string; label: string; enabled: boolean; type: 'PERCENTAGE' | 'FIXED'; value: number; priority: number; startsAt?: string | null; endsAt?: string | null; minimumSubtotalPaise?: number; menuItemIds?: string[]; categoryIds?: string[]; requiresCustomer?: boolean }>;
 }
@@ -132,6 +153,12 @@ export interface ReceiptSnapshotData {
     unitPricePaise: number;
     totalPricePaise: number;
     customizations?: string;
+    taxableAmountPaise?: number;
+    taxRatePercent?: number;
+    cgstPaise?: number;
+    sgstPaise?: number;
+    taxPaise?: number;
+    taxCategory?: ItemTaxClassification;
   }>;
   financials: {
     subtotalPaise: number;
@@ -139,6 +166,11 @@ export interface ReceiptSnapshotData {
     taxRatePercent: number;
     cgstPercent?: number;
     sgstPercent?: number;
+    cgstPaise?: number;
+    sgstPaise?: number;
+    taxableAmountPaise?: number;
+    pricesIncludeTax?: boolean;
+    roundingMode?: TaxRoundingMode;
     serviceChargePaise: number;
     serviceChargePercent: number;
     discountPaise: number;

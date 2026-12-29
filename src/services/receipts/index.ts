@@ -11,6 +11,7 @@ import {
   mapRestaurant,
 } from '@/lib/supabase/mappers';
 import { resolveReceiptDocumentType } from '@/services/payments/logic';
+import type { PricingRuleSnapshot } from '@/services/orders/pricing-rules';
 import type {
   DbOrderItemRow,
   DbOrderRow,
@@ -101,7 +102,20 @@ export async function ensureReceiptForOrder(orderId: string) {
     'CASH';
 
   const taxConfig = restaurant.taxConfig;
+  const frozenSnapshot = order.pricingSnapshot as Partial<PricingRuleSnapshot> | null | undefined;
+  const frozenTax = frozenSnapshot?.tax;
+  const frozenService = frozenSnapshot?.serviceCharge;
+  const frozenItemsByMenuId = new Map(
+    (frozenTax?.items ?? []).map((entry) => [entry.menuItemId ?? entry.name, entry])
+  );
   const documentType = resolveReceiptDocumentType(taxConfig, order.paymentStatus);
+
+  const effectiveTaxRate = frozenTax?.taxRatePercent ?? taxConfig.taxRatePercent;
+  const effectiveCgstPercent = frozenTax?.cgstPercent ?? taxConfig.cgstPercent;
+  const effectiveSgstPercent = frozenTax?.sgstPercent ?? taxConfig.sgstPercent;
+  const effectiveServicePercent = frozenService?.ratePercent ?? taxConfig.serviceChargePercent;
+  const effectivePricesIncludeTax =
+    frozenTax != null ? frozenTax.mode === 'INCLUSIVE' : Boolean(taxConfig.pricesIncludeTax);
 
   const snapshot: ReceiptSnapshotData = {
     restaurant: {
@@ -123,24 +137,44 @@ export async function ensureReceiptForOrder(orderId: string) {
       fullName: profileRow?.full_name ?? null,
       phone: profileRow?.phone ?? null,
     },
-    items: items.map((it) => ({
-      name: it.itemNameSnapshot,
-      quantity: it.quantity,
-      unitPricePaise: it.unitPriceSnapshotPaise,
-      totalPricePaise: it.totalPricePaise,
-      customizations:
-        it.customizationSnapshot.length > 0
-          ? it.customizationSnapshot.map((c) => `${c.groupName}: ${c.name}`).join(', ')
-          : undefined,
-    })),
+    items: items.map((it) => {
+      const taxLine =
+        (it.menuItemId ? frozenItemsByMenuId.get(it.menuItemId) : undefined) ??
+        frozenItemsByMenuId.get(it.itemNameSnapshot);
+      return {
+        name: it.itemNameSnapshot,
+        quantity: it.quantity,
+        unitPricePaise: it.unitPriceSnapshotPaise,
+        totalPricePaise: it.totalPricePaise,
+        customizations:
+          it.customizationSnapshot.length > 0
+            ? it.customizationSnapshot.map((c) => `${c.groupName}: ${c.name}`).join(', ')
+            : undefined,
+        ...(taxLine
+          ? {
+              taxableAmountPaise: taxLine.taxableAmountPaise,
+              taxRatePercent: taxLine.taxRatePercent,
+              cgstPaise: taxLine.cgstPaise,
+              sgstPaise: taxLine.sgstPaise,
+              taxPaise: taxLine.taxAmountPaise,
+              taxCategory: taxLine.taxCategory,
+            }
+          : {}),
+      };
+    }),
     financials: {
       subtotalPaise: order.subtotalPaise,
-      taxPaise: order.taxAmountPaise,
-      taxRatePercent: taxConfig.taxRatePercent,
-      cgstPercent: taxConfig.cgstPercent,
-      sgstPercent: taxConfig.sgstPercent,
+      taxPaise: frozenTax?.taxAmountPaise ?? order.taxAmountPaise,
+      taxRatePercent: effectiveTaxRate,
+      cgstPercent: effectiveCgstPercent,
+      sgstPercent: effectiveSgstPercent,
+      cgstPaise: frozenTax?.cgstPaise,
+      sgstPaise: frozenTax?.sgstPaise,
+      taxableAmountPaise: frozenTax?.taxableAmountPaise,
+      pricesIncludeTax: effectivePricesIncludeTax,
+      roundingMode: frozenTax?.roundingMode ?? taxConfig.roundingMode,
       serviceChargePaise: order.serviceChargePaise,
-      serviceChargePercent: taxConfig.serviceChargePercent,
+      serviceChargePercent: effectiveServicePercent,
       discountPaise: order.discountAmountPaise,
       totalPaise: order.totalAmountPaise,
       paidPaise,

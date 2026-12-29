@@ -24,13 +24,16 @@ import {
 import { createOrTouchAlert } from '@/services/alerts';
 import { buildAlertDedupeKey } from '@/services/orders/logic';
 import {
+  allocateProportionalTaxForRefund,
   calculateCustomSplit,
   calculateEqualSplit,
   calculateItemBasedSplit,
+  type ProportionalRefundTaxResult,
   validateSplitParticipantForOrder,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from '@/services/payments/logic';
+import type { PricingRuleSnapshot } from '@/services/orders/pricing-rules';
 import {
   createRazorpayRefund,
   findRazorpayRefund,
@@ -209,12 +212,31 @@ export async function createOrderBillSplit(
   );
   const items = itemRows.map(mapOrderItem);
 
+  const frozenTax = (order.pricingSnapshot as Partial<PricingRuleSnapshot> | null | undefined)?.tax;
+  const itemTaxByOrderItemId: Record<string, { taxAmountPaise: number; cgstPaise: number; sgstPaise: number }> = {};
+  if (frozenTax?.items?.length) {
+    const byMenuId = new Map(frozenTax.items.map((entry) => [entry.menuItemId ?? entry.name, entry]));
+    for (const oi of items) {
+      const matched = (oi.menuItemId ? byMenuId.get(oi.menuItemId) : undefined) ?? byMenuId.get(oi.itemNameSnapshot);
+      if (matched) {
+        itemTaxByOrderItemId[oi.id] = {
+          taxAmountPaise: matched.taxAmountPaise,
+          cgstPaise: matched.cgstPaise,
+          sgstPaise: matched.sgstPaise,
+        };
+      }
+    }
+  }
+
   const totals = {
     subtotalPaise: order.subtotalPaise,
-    taxAmountPaise: order.taxAmountPaise,
+    taxAmountPaise: frozenTax?.taxAmountPaise ?? order.taxAmountPaise,
     serviceChargePaise: order.serviceChargePaise,
     discountAmountPaise: order.discountAmountPaise,
     totalAmountPaise: order.totalAmountPaise,
+    cgstPaise: frozenTax?.cgstPaise,
+    sgstPaise: frozenTax?.sgstPaise,
+    itemTaxByOrderItemId: Object.keys(itemTaxByOrderItemId).length > 0 ? itemTaxByOrderItemId : undefined,
   };
 
   let calculated;
@@ -266,6 +288,10 @@ export async function createOrderBillSplit(
         participantName: c.participantName,
         subtotalPaise: c.subtotalPaise,
         taxPaise: c.taxPaise,
+        taxOnlyPaise: c.taxOnlyPaise,
+        cgstPaise: c.cgstPaise,
+        sgstPaise: c.sgstPaise,
+        serviceChargePaise: c.serviceChargePaise,
         discountPaise: c.discountPaise,
         amountDuePaise: c.amountDuePaise,
         items: c.items.map((it) => ({
@@ -278,9 +304,17 @@ export async function createOrderBillSplit(
     'rpc_create_bill_split'
   );
 
+  const mappedParticipants = (rpcRes.participants ?? []).map(mapSplitParticipant).map((p, idx) => ({
+    ...p,
+    taxOnlyPaise: calculated[idx]?.taxOnlyPaise,
+    cgstPaise: calculated[idx]?.cgstPaise,
+    sgstPaise: calculated[idx]?.sgstPaise,
+    serviceChargePaise: calculated[idx]?.serviceChargePaise,
+  }));
+
   return {
     billSplit: mapBillSplit(rpcRes.billSplit),
-    participants: (rpcRes.participants ?? []).map(mapSplitParticipant),
+    participants: mappedParticipants,
   };
 }
 
@@ -831,6 +865,34 @@ export async function refundPaymentRecord(
   };
 
   const payment = await findPayment();
+  const orderRow = unwrapMaybe(
+    await db
+      .from('orders')
+      .select('*')
+      .eq('id', payment.orderId)
+      .eq('restaurant_id', actor.restaurantId)
+      .maybeSingle<DbOrderRow>(),
+    'refundFindOrder'
+  );
+  const order = orderRow ? mapOrder(orderRow) : null;
+  const frozenTax = (order?.pricingSnapshot as Partial<PricingRuleSnapshot> | null | undefined)?.tax;
+  const orderTotalPaise = order?.totalAmountPaise ?? payment.amountPaise;
+  const orderTaxPaise = frozenTax?.taxAmountPaise ?? order?.taxAmountPaise ?? 0;
+  const priorRefundedTaxPaise =
+    orderTotalPaise > 0 && payment.refundedAmountPaise > 0
+      ? Math.min(orderTaxPaise, Math.round((orderTaxPaise * payment.refundedAmountPaise) / orderTotalPaise))
+      : 0;
+  const taxBreakdown: ProportionalRefundTaxResult = allocateProportionalTaxForRefund({
+    orderTotalPaise,
+    orderTaxPaise,
+    orderCgstPaise: frozenTax?.cgstPaise,
+    orderSgstPaise: frozenTax?.sgstPaise,
+    orderServiceChargePaise: order?.serviceChargePaise ?? 0,
+    refundAmountPaise: input.amountPaise,
+    alreadyRefundedPaise: payment.refundedAmountPaise,
+    alreadyRefundedTaxPaise: priorRefundedTaxPaise,
+  });
+
   const rpcArgs = {
     p_restaurant_id: actor.restaurantId,
     p_payment_id: paymentId,
@@ -846,7 +908,7 @@ export async function refundPaymentRecord(
       await db.rpc('rpc_refund_payment', rpcArgs),
       'rpc_refund_payment'
     );
-    return { payment: mapPayment(updatedRow), refund: null };
+    return { payment: mapPayment(updatedRow), refund: null, taxBreakdown };
   }
 
   const razorpayPaymentId = payment.razorpayPaymentId;
@@ -928,5 +990,5 @@ export async function refundPaymentRecord(
     );
   }
 
-  return { payment: await findPayment(), refund };
+  return { payment: await findPayment(), refund, taxBreakdown };
 }

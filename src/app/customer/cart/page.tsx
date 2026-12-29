@@ -367,13 +367,23 @@ export default function CustomerCartPage() {
               )}
               <div className="flex justify-between">
                 <span>
-                  {t('common.tax')} ({taxConfig.taxRatePercent}%
+                  {t('common.tax')} ({pricing.pricingSnapshot.tax?.taxRatePercent ?? taxConfig.taxRatePercent}%
                   {taxConfig.pricesIncludeTax ? ` ${t('cart.taxIncluded')}` : ''})
                 </span>
                 <span className="font-mono tabular-nums text-[#171717]">
                   {formatINR(pricing.taxAmountPaise)}
                 </span>
               </div>
+              {pricing.pricingSnapshot.tax && pricing.taxAmountPaise > 0 && (
+                <div className="flex justify-between text-xs text-[#737373] pl-2">
+                  <span>
+                    CGST ({pricing.pricingSnapshot.tax.cgstPercent}%) + SGST ({pricing.pricingSnapshot.tax.sgstPercent}%)
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {formatINR(pricing.pricingSnapshot.tax.cgstPaise)} + {formatINR(pricing.pricingSnapshot.tax.sgstPaise)}
+                  </span>
+                </div>
+              )}
               {pricing.serviceChargePaise > 0 && (
                 <div className="flex justify-between">
                   <span>{t('common.serviceCharge')} ({taxConfig.serviceChargePercent}%)</span>

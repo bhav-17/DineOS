@@ -93,12 +93,19 @@ export interface OrderTotalsInput {
   serviceChargePaise: number;
   discountAmountPaise: number;
   totalAmountPaise: number;
+  cgstPaise?: number;
+  sgstPaise?: number;
+  itemTaxByOrderItemId?: Record<string, { taxAmountPaise: number; cgstPaise: number; sgstPaise: number }>;
 }
 
 export interface CalculatedSplitParticipant {
   participantName: string;
   subtotalPaise: number;
   taxPaise: number;
+  taxOnlyPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  serviceChargePaise: number;
   discountPaise: number;
   amountDuePaise: number;
   items: Array<{
@@ -135,6 +142,12 @@ function distributeInt(total: number, weights: number[]): number[] {
   return floors;
 }
 
+function resolveOrderCgstSgst(totals: OrderTotalsInput): { cgst: number; sgst: number } {
+  const cgst = totals.cgstPaise ?? Math.round(totals.taxAmountPaise / 2);
+  const sgst = totals.sgstPaise ?? Math.max(0, totals.taxAmountPaise - cgst);
+  return { cgst, sgst };
+}
+
 export function calculateEqualSplit(
   totals: OrderTotalsInput,
   participantNames: string[]
@@ -145,13 +158,21 @@ export function calculateEqualSplit(
   const weights = participantNames.map(() => 1);
   const totalsDue = distributeInt(totals.totalAmountPaise, weights);
   const subtotals = distributeInt(totals.subtotalPaise, weights);
-  const taxes = distributeInt(totals.taxAmountPaise + totals.serviceChargePaise, weights);
+  const taxOnly = distributeInt(totals.taxAmountPaise, weights);
+  const serviceCharges = distributeInt(totals.serviceChargePaise, weights);
+  const { cgst, sgst } = resolveOrderCgstSgst(totals);
+  const cgsts = distributeInt(cgst, weights);
+  const sgsts = distributeInt(sgst, weights);
   const discounts = distributeInt(totals.discountAmountPaise, weights);
 
   return participantNames.map((name, idx) => ({
     participantName: name,
     subtotalPaise: subtotals[idx],
-    taxPaise: taxes[idx],
+    taxOnlyPaise: taxOnly[idx],
+    cgstPaise: cgsts[idx],
+    sgstPaise: sgsts[idx],
+    serviceChargePaise: serviceCharges[idx],
+    taxPaise: taxOnly[idx] + serviceCharges[idx],
     discountPaise: discounts[idx],
     amountDuePaise: totalsDue[idx],
     items: [],
@@ -219,15 +240,34 @@ export function calculateItemBasedSplit(
   }
 
   const weights = participantSubtotals.map((p) => p.sub);
+  const taxWeights = totals.itemTaxByOrderItemId
+    ? participantSubtotals.map((p) =>
+        p.itemEntries.reduce((sum, entry) => {
+          const itemTax = totals.itemTaxByOrderItemId![entry.orderItemId]?.taxAmountPaise ?? 0;
+          const orderedQty = orderItemMap.get(entry.orderItemId)?.quantity ?? 1;
+          return sum + Math.round((itemTax * entry.quantityAllocated) / orderedQty);
+        }, 0)
+      )
+    : weights;
+  const effectiveTaxWeights = taxWeights.some((w) => w > 0) ? taxWeights : weights;
+
   const dueShares = distributeInt(totals.totalAmountPaise, weights);
-  const taxShares = distributeInt(totals.taxAmountPaise + totals.serviceChargePaise, weights);
+  const taxOnlyShares = distributeInt(totals.taxAmountPaise, effectiveTaxWeights);
+  const serviceShares = distributeInt(totals.serviceChargePaise, weights);
+  const { cgst, sgst } = resolveOrderCgstSgst(totals);
+  const cgstShares = distributeInt(cgst, effectiveTaxWeights);
+  const sgstShares = distributeInt(sgst, effectiveTaxWeights);
   const discountShares = distributeInt(totals.discountAmountPaise, weights);
   const subtotalShares = distributeInt(totals.subtotalPaise, weights);
 
   return participantSubtotals.map((p, idx) => ({
     participantName: p.name,
     subtotalPaise: subtotalShares[idx],
-    taxPaise: taxShares[idx],
+    taxOnlyPaise: taxOnlyShares[idx],
+    cgstPaise: cgstShares[idx],
+    sgstPaise: sgstShares[idx],
+    serviceChargePaise: serviceShares[idx],
+    taxPaise: taxOnlyShares[idx] + serviceShares[idx],
     discountPaise: discountShares[idx],
     amountDuePaise: dueShares[idx],
     items: p.itemEntries,
@@ -253,17 +293,115 @@ export function calculateCustomSplit(
 
   const weights = participants.map((p) => p.amountDuePaise);
   const subtotals = distributeInt(totals.subtotalPaise, weights);
-  const taxes = distributeInt(totals.taxAmountPaise + totals.serviceChargePaise, weights);
+  const taxOnly = distributeInt(totals.taxAmountPaise, weights);
+  const serviceCharges = distributeInt(totals.serviceChargePaise, weights);
+  const { cgst, sgst } = resolveOrderCgstSgst(totals);
+  const cgsts = distributeInt(cgst, weights);
+  const sgsts = distributeInt(sgst, weights);
   const discounts = distributeInt(totals.discountAmountPaise, weights);
 
   return participants.map((p, idx) => ({
     participantName: p.participantName,
     subtotalPaise: subtotals[idx],
-    taxPaise: taxes[idx],
+    taxOnlyPaise: taxOnly[idx],
+    cgstPaise: cgsts[idx],
+    sgstPaise: sgsts[idx],
+    serviceChargePaise: serviceCharges[idx],
+    taxPaise: taxOnly[idx] + serviceCharges[idx],
     discountPaise: discounts[idx],
     amountDuePaise: p.amountDuePaise,
     items: [],
   }));
+}
+
+export interface ProportionalRefundTaxResult {
+  refundAmountPaise: number;
+  taxPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  serviceChargePaise: number;
+  taxableAmountPaise: number;
+}
+
+/**
+ * Proportionally allocates tax, CGST/SGST, and service charge for partial refunds,
+ * full refunds, cancellations, or item voids while clamping cumulative tax to the
+ * order's immutable tax amount.
+ */
+export function allocateProportionalTaxForRefund(input: {
+  orderTotalPaise: number;
+  orderTaxPaise: number;
+  orderCgstPaise?: number;
+  orderSgstPaise?: number;
+  orderServiceChargePaise?: number;
+  refundAmountPaise: number;
+  alreadyRefundedPaise?: number;
+  alreadyRefundedTaxPaise?: number;
+}): ProportionalRefundTaxResult {
+  const orderTotal = Math.max(0, Math.round(input.orderTotalPaise));
+  const orderTax = Math.max(0, Math.round(input.orderTaxPaise));
+  const orderService = Math.max(0, Math.round(input.orderServiceChargePaise ?? 0));
+  const alreadyRefunded = Math.max(0, Math.round(input.alreadyRefundedPaise ?? 0));
+  const alreadyRefundedTax = Math.min(orderTax, Math.max(0, Math.round(input.alreadyRefundedTaxPaise ?? 0)));
+  const remainingRefundable = Math.max(0, orderTotal - alreadyRefunded);
+  const refundAmountPaise = Math.min(remainingRefundable, Math.max(0, Math.round(input.refundAmountPaise)));
+
+  if (orderTotal <= 0 || refundAmountPaise <= 0) {
+    return {
+      refundAmountPaise: 0,
+      taxPaise: 0,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      serviceChargePaise: 0,
+      taxableAmountPaise: 0,
+    };
+  }
+
+  const isFullRemainingRefund = refundAmountPaise === remainingRefundable;
+  const remainingTax = Math.max(0, orderTax - alreadyRefundedTax);
+  const taxPaise = isFullRemainingRefund
+    ? remainingTax
+    : Math.min(remainingTax, Math.round((orderTax * refundAmountPaise) / orderTotal));
+
+  const orderCgst = input.orderCgstPaise ?? Math.round(orderTax / 2);
+  const cgstPaise = orderTax > 0 ? Math.round((taxPaise * orderCgst) / orderTax) : 0;
+  const sgstPaise = Math.max(0, taxPaise - cgstPaise);
+  const serviceChargePaise = Math.min(
+    Math.max(0, refundAmountPaise - taxPaise),
+    Math.round((orderService * refundAmountPaise) / orderTotal)
+  );
+  const taxableAmountPaise = Math.max(0, refundAmountPaise - taxPaise - serviceChargePaise);
+
+  return {
+    refundAmountPaise,
+    taxPaise,
+    cgstPaise,
+    sgstPaise,
+    serviceChargePaise,
+    taxableAmountPaise,
+  };
+}
+
+/**
+ * Computes proportional tax/CGST/SGST/service-charge for cancelled orders or voided items
+ * using the order's immutable tax breakdown.
+ */
+export function allocateOrderVoidTaxBreakdown(input: {
+  orderTotalPaise: number;
+  orderTaxPaise: number;
+  orderCgstPaise?: number;
+  orderSgstPaise?: number;
+  orderServiceChargePaise?: number;
+  voidedAmountPaise: number;
+}): ProportionalRefundTaxResult {
+  return allocateProportionalTaxForRefund({
+    orderTotalPaise: input.orderTotalPaise,
+    orderTaxPaise: input.orderTaxPaise,
+    orderCgstPaise: input.orderCgstPaise,
+    orderSgstPaise: input.orderSgstPaise,
+    orderServiceChargePaise: input.orderServiceChargePaise,
+    refundAmountPaise: input.voidedAmountPaise,
+  });
 }
 
 export function resolveReceiptDocumentType(

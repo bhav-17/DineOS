@@ -183,6 +183,21 @@ export async function generateReceiptPdfBuffer(params: {
       });
       y -= 11;
     }
+
+    if (typeof item.taxRatePercent === 'number' && typeof item.taxPaise === 'number') {
+      const catLabel = item.taxCategory && item.taxCategory !== 'STANDARD' ? ` [${item.taxCategory}]` : '';
+      page.drawText(
+        toWinAnsiSafe(`Tax ${item.taxRatePercent}%${catLabel}: ${formatPdfMoney(item.taxPaise, snapshot.restaurant.currency)}`),
+        {
+          x: left + 8,
+          y,
+          size: 7.2,
+          font: fontRegular,
+          color: muted,
+        }
+      );
+      y -= 10;
+    }
   }
 
   y -= 4;
@@ -213,7 +228,23 @@ export async function generateReceiptPdfBuffer(params: {
   };
 
   drawSummaryRow('Subtotal', snapshot.financials.subtotalPaise);
-  drawSummaryRow(`Tax (${snapshot.financials.taxRatePercent}%)`, snapshot.financials.taxPaise);
+  const taxModeLabel = snapshot.financials.pricesIncludeTax ? 'Incl.' : 'Excl.';
+  drawSummaryRow(`Tax (${snapshot.financials.taxRatePercent}% ${taxModeLabel})`, snapshot.financials.taxPaise);
+  if (
+    typeof snapshot.financials.cgstPaise === 'number' &&
+    typeof snapshot.financials.sgstPaise === 'number' &&
+    (snapshot.financials.cgstPaise > 0 || snapshot.financials.sgstPaise > 0)
+  ) {
+    const halfRate = snapshot.financials.taxRatePercent / 2;
+    drawSummaryRow(
+      `  CGST (${snapshot.financials.cgstPercent ?? halfRate}%)`,
+      snapshot.financials.cgstPaise
+    );
+    drawSummaryRow(
+      `  SGST (${snapshot.financials.sgstPercent ?? halfRate}%)`,
+      snapshot.financials.sgstPaise
+    );
+  }
   if (snapshot.financials.serviceChargePaise > 0) {
     drawSummaryRow(
       `Service Charge (${snapshot.financials.serviceChargePercent}%)`,

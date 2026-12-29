@@ -503,7 +503,9 @@ export const staffAuditLogActions = [
   'PIN_LOGIN_SUCCESS',
   'RECIPE_UPSERTED',
   'RESTAURANT_CREATED_WITH_OWNER',
+  'RESTAURANT_PRICING_RULES_UPDATED',
   'RESTAURANT_SETTINGS_UPDATED',
+  'RESTAURANT_TAX_CONFIG_UPDATED',
   'SPLIT_CASH_CONFIRMED',
   'STAFF_INVITATION_ACCEPTED',
   'STAFF_INVITATION_CREATED',
@@ -563,3 +565,73 @@ export const staffAuditLogQuerySchema = z
   });
 
 export type StaffAuditLogQuery = z.infer<typeof staffAuditLogQuerySchema>;
+
+export const itemTaxRuleSchema = z
+  .object({
+    id: z.string().trim().min(1).max(60),
+    label: z.string().trim().min(1).max(80),
+    enabled: z.boolean().default(true),
+    taxCategory: z.enum(['STANDARD', 'REDUCED', 'ZERO_RATED', 'EXEMPT']).default('STANDARD'),
+    ratePercent: z.coerce.number().min(0).max(50),
+    cgstPercent: z.coerce.number().min(0).max(25).optional(),
+    sgstPercent: z.coerce.number().min(0).max(25).optional(),
+    menuItemIds: z.array(z.string().uuid()).optional(),
+    categoryIds: z.array(z.string().uuid()).optional(),
+    effectiveFrom: z.string().datetime().nullable().optional(),
+    effectiveTo: z.string().datetime().nullable().optional(),
+  })
+  .refine(
+    (rule) =>
+      rule.taxCategory === 'ZERO_RATED' || rule.taxCategory === 'EXEMPT'
+        ? rule.ratePercent === 0
+        : true,
+    { message: 'ZERO_RATED and EXEMPT tax rules must have a 0% rate.' }
+  )
+  .refine(
+    (rule) =>
+      rule.cgstPercent == null ||
+      rule.sgstPercent == null ||
+      Math.abs(rule.cgstPercent + rule.sgstPercent - rule.ratePercent) < 0.001,
+    { message: 'CGST + SGST must equal ratePercent.' }
+  )
+  .refine(
+    (rule) =>
+      !rule.effectiveFrom ||
+      !rule.effectiveTo ||
+      new Date(rule.effectiveFrom).getTime() <= new Date(rule.effectiveTo).getTime(),
+    { message: 'Tax rule effectiveFrom must be on or before effectiveTo.' }
+  );
+
+export const taxConfigUpdateSchema = z
+  .object({
+    taxRatePercent: z.coerce.number().min(0).max(50),
+    cgstPercent: z.coerce.number().min(0).max(25).optional(),
+    sgstPercent: z.coerce.number().min(0).max(25).optional(),
+    pricesIncludeTax: z.boolean().default(false),
+    roundingMode: z.enum(['HALF_UP', 'HALF_EVEN', 'FLOOR', 'CEIL']).default('HALF_UP'),
+    gstin: z
+      .string()
+      .trim()
+      .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid 15-character GSTIN format')
+      .nullable()
+      .optional()
+      .or(z.literal('')),
+    legalName: z.string().trim().max(150).nullable().optional(),
+    effectiveFrom: z.string().datetime().nullable().optional(),
+    effectiveTo: z.string().datetime().nullable().optional(),
+    taxRules: z.array(itemTaxRuleSchema).max(50).default([]),
+  })
+  .refine(
+    (cfg) =>
+      cfg.cgstPercent == null ||
+      cfg.sgstPercent == null ||
+      Math.abs(cfg.cgstPercent + cfg.sgstPercent - cfg.taxRatePercent) < 0.001,
+    { message: 'CGST + SGST must equal taxRatePercent.' }
+  )
+  .refine(
+    (cfg) =>
+      !cfg.effectiveFrom ||
+      !cfg.effectiveTo ||
+      new Date(cfg.effectiveFrom).getTime() <= new Date(cfg.effectiveTo).getTime(),
+    { message: 'effectiveFrom must be on or before effectiveTo.' }
+  );
