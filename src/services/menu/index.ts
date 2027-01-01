@@ -625,9 +625,15 @@ export async function updateMenuItem(
         p_replace_customizations: input.customizations !== undefined,
         p_customizations: input.customizations ?? [],
         p_ip_address: ipAddress ?? null,
-        p_expected_updated_at: input.expectedUpdatedAt ?? null,
-        p_availability_windows: input.availabilityWindows ?? null,
-        p_update_availability_windows: input.availabilityWindows !== undefined,
+        ...(input.expectedUpdatedAt !== undefined
+          ? { p_expected_updated_at: input.expectedUpdatedAt }
+          : {}),
+        ...(input.availabilityWindows !== undefined
+          ? {
+              p_availability_windows: input.availabilityWindows,
+              p_update_availability_windows: true,
+            }
+          : {}),
       }),
       'rpc_update_menu_item'
     );
