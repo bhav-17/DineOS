@@ -48,7 +48,14 @@ export async function POST(request: Request) {
       customerId: user?.id ?? null,
       guestSessionId: dining?.guestSessionId ?? rawCookie?.guestSessionId ?? null,
     });
-    return NextResponse.json({ feedback: saved }, { status: 201 });
+    return NextResponse.json(
+      {
+        feedback: saved,
+        alertStatus: saved.alertStatus ?? 'NONE',
+        alertPending: saved.alertStatus === 'PENDING' || saved.alertStatus === 'FAILED',
+      },
+      { status: 201 }
+    );
   } catch (err) {
     return jsonError(err);
   }

@@ -633,6 +633,8 @@ export interface DbStockMovementRow {
   cost_per_unit_paise_snapshot?: number | null;
 }
 
+export type FeedbackAlertStatus = 'NONE' | 'PENDING' | 'COMPLETED' | 'FAILED';
+
 export interface DbFeedbackRow {
   id: string;
   restaurant_id: string;
@@ -646,6 +648,11 @@ export interface DbFeedbackRow {
   review: string | null;
   is_complaint: boolean;
   edit_count: number;
+  alert_status?: FeedbackAlertStatus;
+  alert_retry_count?: number;
+  alert_last_attempt_at?: string | null;
+  alert_completed_at?: string | null;
+  alert_last_error?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1151,6 +1158,11 @@ export interface FeedbackModel {
   review: string | null;
   isComplaint: boolean;
   editCount: number;
+  alertStatus?: FeedbackAlertStatus;
+  alertRetryCount?: number;
+  alertLastAttemptAt?: string | null;
+  alertCompletedAt?: string | null;
+  alertLastError?: string | null;
   createdAt: string;
   updatedAt: string;
 }
