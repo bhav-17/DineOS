@@ -16,7 +16,6 @@ import {
 import {
   buildMenuItemConflictError,
   computeNextUpdatedAt,
-  isTimestampStrictlyNewer,
 } from '@/services/menu/concurrency';
 import type {
   DbMenuCategoryRow,
@@ -593,26 +592,51 @@ export async function updateMenuItem(
     };
   }
 
-  let nextClaimAt: string | null = null;
-  if (input.expectedUpdatedAt !== undefined) {
-    if (input.categoryId !== undefined) {
-      await assertActiveMenuCategory(db, actor.restaurantId, input.categoryId);
-    }
-    nextClaimAt = computeNextUpdatedAt(input.expectedUpdatedAt);
-    const claimed = unwrapMaybe(
-      await db
-        .from('menu_items')
-        .update({ updated_at: nextClaimAt })
-        .eq('restaurant_id', actor.restaurantId)
-        .eq('id', itemId)
-        .eq('is_archived', false)
-        .eq('updated_at', input.expectedUpdatedAt)
-        .select('id')
-        .maybeSingle<{ id: string }>(),
-      'claimMenuItemVersion'
+  // Execute the version check, row lock, scalar/schedule update, customization
+  // replacement, and audit write in a single atomic PostgreSQL transaction via
+  // rpc_update_menu_item (see docs/pending-migrations/menu_item_concurrency.sql).
+  // No separate pre-claim UPDATE is performed, eliminating any interleaving window.
+  let rpcRes: {
+    item: DbMenuItemRow;
+    customizations: DbMenuItemCustomizationRow[];
+  };
+  try {
+    rpcRes = unwrapData<{
+      item: DbMenuItemRow;
+      customizations: DbMenuItemCustomizationRow[];
+    }>(
+      await db.rpc('rpc_update_menu_item', {
+        p_restaurant_id: actor.restaurantId,
+        p_actor_user_id: actor.userId,
+        p_actor_member_id: actor.memberId,
+        p_item_id: itemId,
+        p_category_id: input.categoryId ?? null,
+        p_name: input.name ?? null,
+        p_description: input.description !== undefined ? input.description || null : null,
+        p_update_description: input.description !== undefined,
+        p_price_paise: input.pricePaise ?? null,
+        p_image_url: input.imageUrl !== undefined ? input.imageUrl || null : null,
+        p_update_image_url: input.imageUrl !== undefined,
+        p_dietary_type: input.dietaryType ?? null,
+        p_prep_time_minutes: input.prepTimeMinutes ?? null,
+        p_is_available: input.isAvailable ?? null,
+        p_is_popular: input.isPopular ?? null,
+        p_is_recommended: input.isRecommended ?? null,
+        p_replace_customizations: input.customizations !== undefined,
+        p_customizations: input.customizations ?? [],
+        p_ip_address: ipAddress ?? null,
+        p_expected_updated_at: input.expectedUpdatedAt ?? null,
+        p_availability_windows: input.availabilityWindows ?? null,
+        p_update_availability_windows: input.availabilityWindows !== undefined,
+      }),
+      'rpc_update_menu_item'
     );
-
-    if (!claimed) {
+  } catch (err) {
+    if (
+      err instanceof DomainError &&
+      err.statusCode === 409 &&
+      input.expectedUpdatedAt !== undefined
+    ) {
       const current = await fetchActiveMenuItemWithCustomizations(db, actor.restaurantId, itemId);
       if (!current) {
         throw new DomainError('Menu item not found.', 404);
@@ -623,69 +647,7 @@ export async function updateMenuItem(
         currentItem: current as unknown as Record<string, unknown>,
       });
     }
-  }
-
-  const rpcRes = unwrapData<{
-    item: DbMenuItemRow;
-    customizations: DbMenuItemCustomizationRow[];
-  }>(
-    await db.rpc('rpc_update_menu_item', {
-      p_restaurant_id: actor.restaurantId,
-      p_actor_user_id: actor.userId,
-      p_actor_member_id: actor.memberId,
-      p_item_id: itemId,
-      p_category_id: input.categoryId ?? null,
-      p_name: input.name ?? null,
-      p_description: input.description !== undefined ? input.description || null : null,
-      p_update_description: input.description !== undefined,
-      p_price_paise: input.pricePaise ?? null,
-      p_image_url: input.imageUrl !== undefined ? input.imageUrl || null : null,
-      p_update_image_url: input.imageUrl !== undefined,
-      p_dietary_type: input.dietaryType ?? null,
-      p_prep_time_minutes: input.prepTimeMinutes ?? null,
-      p_is_available: input.isAvailable ?? null,
-      p_is_popular: input.isPopular ?? null,
-      p_is_recommended: input.isRecommended ?? null,
-      p_replace_customizations: input.customizations !== undefined,
-      p_customizations: input.customizations ?? [],
-      p_ip_address: ipAddress ?? null,
-    }),
-    'rpc_update_menu_item'
-  );
-
-  let availabilityWindows = rpcRes.item.availability_windows ?? null;
-  let updatedAt = rpcRes.item.updated_at;
-  if (input.availabilityWindows !== undefined) {
-    const bumpedAt = nextClaimAt ?? computeNextUpdatedAt(rpcRes.item.updated_at);
-    const updated = unwrapData<Pick<DbMenuItemRow, 'availability_windows' | 'updated_at'>>(
-      await db.from('menu_items').update({
-        availability_windows: input.availabilityWindows,
-        updated_at: bumpedAt,
-      })
-        .eq('restaurant_id', actor.restaurantId).eq('id', itemId).eq('is_archived', false)
-        .select('availability_windows, updated_at')
-        .single<Pick<DbMenuItemRow, 'availability_windows' | 'updated_at'>>(),
-      'updateMenuAvailability'
-    );
-    availabilityWindows = updated.availability_windows ?? null;
-    updatedAt = updated.updated_at;
-  } else if (
-    input.expectedUpdatedAt !== undefined &&
-    nextClaimAt !== null &&
-    !isTimestampStrictlyNewer(updatedAt, input.expectedUpdatedAt)
-  ) {
-    const bumped = unwrapData<Pick<DbMenuItemRow, 'updated_at'>>(
-      await db
-        .from('menu_items')
-        .update({ updated_at: nextClaimAt })
-        .eq('restaurant_id', actor.restaurantId)
-        .eq('id', itemId)
-        .eq('is_archived', false)
-        .select('updated_at')
-        .single<Pick<DbMenuItemRow, 'updated_at'>>(),
-      'bumpMenuItemUpdatedAt'
-    );
-    updatedAt = bumped.updated_at;
+    throw err;
   }
 
   // Only after the dish is saved: a failed save must leave its picture in place.
@@ -695,7 +657,7 @@ export async function updateMenuItem(
   }
 
   return {
-    ...mapMenuItem({ ...rpcRes.item, availability_windows: availabilityWindows, updated_at: updatedAt }),
+    ...mapMenuItem(rpcRes.item),
     customizations: (rpcRes.customizations ?? []).map(mapCustomization),
   };
 }

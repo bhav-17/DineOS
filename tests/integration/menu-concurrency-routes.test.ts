@@ -21,7 +21,9 @@ const state = {
   items: [] as Row[],
   customizations: [] as Row[],
   audits: [] as Row[],
+  menuItemUpdates: [] as Row[],
   rpcCalls: [] as Array<{ fn: string; params: Record<string, unknown> }>,
+  beforeRpcHook: null as (() => void) | null,
 };
 
 function matches(row: Row, filters: Array<[string, unknown]>, nulls: string[]) {
@@ -64,6 +66,9 @@ function makeFakeDb() {
           return true;
         });
         if (updatePayload) {
+          if (table === 'menu_items') {
+            state.menuItemUpdates.push({ ...updatePayload });
+          }
           for (const row of matched) {
             Object.assign(row, updatePayload);
           }
@@ -119,6 +124,11 @@ function makeFakeDb() {
       return chain;
     },
     async rpc(fn: string, params: Record<string, unknown>) {
+      if (state.beforeRpcHook) {
+        const hook = state.beforeRpcHook;
+        state.beforeRpcHook = null;
+        hook();
+      }
       state.rpcCalls.push({ fn, params });
       if (fn === 'rpc_update_menu_item') {
         const item = state.items.find(
@@ -128,10 +138,61 @@ function makeFakeDb() {
             i.is_archived === false
         );
         if (!item) return { data: null, error: { message: 'RESTRO_ERR:404:Menu item not found.' } };
+        if (
+          params.p_expected_updated_at !== null &&
+          params.p_expected_updated_at !== undefined &&
+          item.updated_at !== params.p_expected_updated_at
+        ) {
+          return {
+            data: null,
+            error: {
+              message:
+                'RESTRO_ERR:409:This menu item was changed by another staff member since you loaded it. Refresh to review the latest values before saving.',
+            },
+          };
+        }
         if (params.p_name) item.name = params.p_name;
-        if (params.p_price_paise !== null) item.price_paise = params.p_price_paise;
-        item.updated_at = new Date().toISOString();
-        return { data: { item: { ...item }, customizations: [] }, error: null };
+        if (params.p_price_paise !== null && params.p_price_paise !== undefined) {
+          item.price_paise = params.p_price_paise;
+        }
+        if (params.p_update_availability_windows) {
+          item.availability_windows = params.p_availability_windows ?? null;
+        }
+        const prevMs = Date.parse(String(item.updated_at));
+        item.updated_at = new Date(
+          Number.isFinite(prevMs) ? Math.max(Date.now(), prevMs + 1) : Date.now()
+        ).toISOString();
+        if (params.p_replace_customizations) {
+          state.customizations = state.customizations.filter((c) => c.menu_item_id !== item.id);
+          const nextCusts = Array.isArray(params.p_customizations) ? params.p_customizations : [];
+          for (const [idx, c] of nextCusts.entries()) {
+            const opt = c as Row;
+            state.customizations.push({
+              id: `cust-${idx + 1}`,
+              restaurant_id: params.p_restaurant_id,
+              menu_item_id: item.id,
+              group_name: opt.groupName,
+              option_type: opt.optionType,
+              name: opt.name,
+              price_delta_paise: opt.priceDeltaPaise ?? 0,
+              is_required: opt.isRequired ?? false,
+              max_selections: opt.maxSelections ?? 1,
+              is_available: opt.isAvailable ?? true,
+              display_order: opt.displayOrder ?? idx,
+              created_at: item.updated_at,
+              updated_at: item.updated_at,
+            });
+          }
+        }
+        state.audits.push({
+          id: `audit-${state.audits.length + 1}`,
+          restaurant_id: params.p_restaurant_id,
+          action: 'MENU_ITEM_UPDATED',
+          entity_type: 'menu_item',
+          entity_id: item.id,
+        });
+        const custs = state.customizations.filter((c) => c.menu_item_id === item.id);
+        return { data: { item: { ...item }, customizations: custs }, error: null };
       }
       return { data: null, error: { message: `Unexpected RPC ${fn}` } };
     },
@@ -219,7 +280,9 @@ describe('menu item optimistic concurrency routes (#203)', () => {
     state.items = [seedItem()];
     state.customizations = [];
     state.audits = [];
+    state.menuItemUpdates = [];
     state.rpcCalls = [];
+    state.beforeRpcHook = null;
   });
 
   it('sets private, no-store on GET /api/admin/menu so editors always load fresh timestamps', async () => {
@@ -261,19 +324,46 @@ describe('menu item optimistic concurrency routes (#203)', () => {
     expect(state.audits).toHaveLength(1);
   });
 
-  it('blocks stale customization updates before invoking rpc_update_menu_item', async () => {
+  it('rejects customization updates atomically in rpc_update_menu_item with no pre-claim window', async () => {
+    const initialToken = state.items[0].updated_at as string;
+    state.customizations = [
+      {
+        id: 'cust-existing',
+        restaurant_id: REST_A,
+        menu_item_id: ITEM_ID,
+        group_name: 'Portion',
+        option_type: 'VARIANT',
+        name: 'Regular',
+        price_delta_paise: 0,
+        is_required: false,
+        max_selections: 1,
+        is_available: true,
+        display_order: 0,
+        created_at: initialToken,
+        updated_at: initialToken,
+      },
+    ];
+
+    // Simulate another staff member committing a newer update right before the RPC executes.
+    state.beforeRpcHook = () => {
+      state.items[0].name = 'Intervening Chef Update';
+      state.items[0].price_paise = 32900;
+      state.items[0].updated_at = '2027-01-01T08:00:05.000000+00:00';
+      state.customizations[0].name = 'Family Pack';
+    };
+
     const res = await patchMenuItem(
       new Request(`http://localhost/api/admin/menu/${ITEM_ID}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: 'Stale Edit',
-          expectedUpdatedAt: '2027-01-01T07:59:59.000Z',
+          name: 'Stale Customization Edit',
+          expectedUpdatedAt: initialToken,
           customizations: [
             {
               groupName: 'Portion',
               optionType: 'VARIANT',
-              name: 'Large',
+              name: 'Stale Large',
               priceDeltaPaise: 5000,
               isRequired: false,
               maxSelections: 1,
@@ -285,11 +375,66 @@ describe('menu item optimistic concurrency routes (#203)', () => {
       }),
       { params: Promise.resolve({ itemId: ITEM_ID }) }
     );
+
     expect(res.status).toBe(409);
     const json = await res.json();
     expect(json.code).toBe('MENU_ITEM_CONFLICT');
-    expect(state.rpcCalls).toHaveLength(0);
-    expect(state.items[0].name).toBe('Paneer Tikka');
+    expect(json.expectedUpdatedAt).toBe(initialToken);
+    expect(json.currentUpdatedAt).toBe('2027-01-01T08:00:05.000000+00:00');
+    expect(json.currentItem.name).toBe('Intervening Chef Update');
+    expect(json.currentItem.pricePaise).toBe(32900);
+    expect(json.currentItem.customizations[0].name).toBe('Family Pack');
+    // Crucial regression guard: zero separate pre-claim UPDATEs on menu_items.
+    expect(state.menuItemUpdates).toHaveLength(0);
+    expect(state.rpcCalls).toHaveLength(1);
+    expect(state.rpcCalls[0].params.p_expected_updated_at).toBe(initialToken);
+    // Intervening state and customizations remain intact with zero stale audit rows.
+    expect(state.items[0].name).toBe('Intervening Chef Update');
+    expect(state.customizations).toHaveLength(1);
+    expect(state.customizations[0].name).toBe('Family Pack');
+    expect(state.audits).toHaveLength(0);
+  });
+
+  it('commits customization and availability schedule updates together through rpc_update_menu_item', async () => {
+    const initialToken = state.items[0].updated_at as string;
+    const schedule = [{ day: 0, start: '09:00', end: '17:00' }];
+    const res = await patchMenuItem(
+      new Request(`http://localhost/api/admin/menu/${ITEM_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Lunch Special',
+          expectedUpdatedAt: initialToken,
+          availabilityWindows: schedule,
+          customizations: [
+            {
+              groupName: 'Portion',
+              optionType: 'VARIANT',
+              name: 'Half',
+              priceDeltaPaise: 0,
+              isRequired: false,
+              maxSelections: 1,
+              isAvailable: true,
+              displayOrder: 0,
+            },
+          ],
+        }),
+      }),
+      { params: Promise.resolve({ itemId: ITEM_ID }) }
+    );
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.item.name).toBe('Lunch Special');
+    expect(json.item.availabilityWindows).toEqual(schedule);
+    expect(json.item.customizations).toHaveLength(1);
+    expect(json.item.customizations[0].name).toBe('Half');
+    expect(json.item.updatedAt).not.toBe(initialToken);
+    expect(state.menuItemUpdates).toHaveLength(0);
+    expect(state.rpcCalls).toHaveLength(1);
+    expect(state.rpcCalls[0].params.p_update_availability_windows).toBe(true);
+    expect(state.rpcCalls[0].params.p_availability_windows).toEqual(schedule);
+    expect(state.audits).toHaveLength(1);
   });
 
   it('preserves RBAC 403 and tenant isolation 404 on menu updates', async () => {
