@@ -32,6 +32,9 @@ jobs:
           rm -f "$workspace/supabase/config.jsonc"
           test -f "$workspace/supabase/config.toml"
           grep -qx 'project_id = "restro-os"' "$workspace/supabase/config.toml"
+          # Supabase CLI 3.8 removed the legacy inbucket config section.
+          # Keep local email capture disabled in this disposable test project.
+          sed -i 's/^\[inbucket\]$/[local_smtp]/' "$workspace/supabase/config.toml"
           bash tests/rls/prepare-local-migrations.sh "$workspace"
 
           db_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("0.0.0.0", 0)); print(s.getsockname()[1]); s.close()')"
