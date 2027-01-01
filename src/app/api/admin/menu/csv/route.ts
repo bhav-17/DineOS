@@ -45,9 +45,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.MENU_MANAGE);
-    let body: { csv?: unknown; mode?: unknown };
+    let body: { csv?: unknown; mode?: unknown; expectedVersions?: unknown };
     try {
-      body = (await request.json()) as { csv?: unknown; mode?: unknown };
+      body = (await request.json()) as { csv?: unknown; mode?: unknown; expectedVersions?: unknown };
     } catch {
       return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
     }
@@ -64,7 +64,7 @@ export async function POST(request: Request) {
       const preview = await previewMenuCsv(actor, body.csv);
       return NextResponse.json({ preview });
     }
-    const report = await applyMenuCsv(actor, body.csv, getClientIp(request));
+    const report = await applyMenuCsv(actor, body.csv, getClientIp(request), body.expectedVersions);
     return NextResponse.json({ report });
   } catch (err) {
     return jsonError(err);

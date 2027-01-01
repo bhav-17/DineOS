@@ -38,10 +38,21 @@ export const menuTranslationsSchema = z.object({
   es: z.object({ name: z.string().trim().max(120).optional(), description: z.string().trim().max(500).optional(), groupName: z.string().trim().max(60).optional() }).optional(),
 }).strict();
 
+export const expectedUpdatedAtSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) =>
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(val) &&
+      Number.isFinite(Date.parse(val)),
+    { message: 'expectedUpdatedAt must be a valid ISO timestamp.' }
+  );
+
 export const menuTranslationUpdateSchema = z.object({
   kind: z.enum(['category', 'item', 'customization']),
   id: z.string().uuid(),
   translations: menuTranslationsSchema,
+  expectedUpdatedAt: expectedUpdatedAtSchema.optional(),
 });
 
 export const restaurantSettingsSchema = z.object({
@@ -386,6 +397,18 @@ export const menuItemSchema = z.object({
   isRecommended: z.boolean().default(false),
   customizations: z.array(menuCustomizationInputSchema).optional(),
 });
+
+export const menuItemUpdateSchema = menuItemSchema.partial().extend({
+  expectedUpdatedAt: expectedUpdatedAtSchema.optional(),
+});
+
+export const menuItemArchiveSchema = z.object({
+  expectedUpdatedAt: expectedUpdatedAtSchema.optional(),
+});
+
+export const menuCsvApplyVersionsSchema = z
+  .record(z.string().uuid('Valid menu item ID required'), expectedUpdatedAtSchema)
+  .optional();
 
 export const createBillSplitSchema = z.object({
   splitType: z.enum(['EQUAL', 'ITEM_BASED', 'CUSTOM']),

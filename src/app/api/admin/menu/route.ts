@@ -8,7 +8,7 @@ export async function GET() {
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.MENU_MANAGE);
     const data = await listAdminMenuAndCategories(actor.restaurantId);
-    return NextResponse.json(data);
+    return NextResponse.json(data, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     return jsonError(err);
   }
