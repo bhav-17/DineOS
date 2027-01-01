@@ -29,6 +29,7 @@ import {
   Clock3,
   Users,
   Utensils,
+  Wrench,
   X,
 } from 'lucide-react';
 import { cn, elapsedLabel } from '@/lib/utils';
@@ -55,6 +56,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: '/admin/schedule', label: 'Staff schedule', icon: CalendarClock },
   { href: '/admin/handovers', label: 'Shift handover', icon: ClipboardPenLine },
   { href: '/admin/inventory', label: 'Inventory', icon: Package },
+  { href: '/admin/equipment', label: 'Equipment', icon: Wrench },
   { href: '/admin/menu-margins', label: 'Menu margins', icon: BarChart3 },
   { href: '/admin/procurement', label: 'Suppliers & purchases', icon: Truck },
   { href: '/admin/payments', label: 'Payments', icon: CreditCard },

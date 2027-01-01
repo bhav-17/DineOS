@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  EQUIPMENT_CATEGORIES,
+  EQUIPMENT_IDENTIFIER_MAX_LENGTH,
+  EQUIPMENT_NAME_MAX_LENGTH,
+  EQUIPMENT_NOTES_MAX_LENGTH,
+  EQUIPMENT_OPERATIONAL_STATUSES,
+  MAINTENANCE_DESCRIPTION_MAX_LENGTH,
+} from '@/services/equipment/logic';
 import { HANDOVER_AREAS, HANDOVER_MAX_LENGTH, HANDOVER_STATUSES } from '@/services/handovers/logic';
 import { validateAvailabilitySchedule, type Weekday } from '@/services/menu/availability';
 
@@ -662,3 +670,49 @@ export const handoverQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 }).refine(q => !q.from || !q.to || q.from <= q.to, 'End date must be on or after start date.');
+
+export const createEquipmentSchema = z.strictObject({
+  name: z.string().trim().min(1, 'Equipment name is required').max(EQUIPMENT_NAME_MAX_LENGTH),
+  category: z.enum(EQUIPMENT_CATEGORIES).default('APPLIANCE'),
+  identifier: z.string().trim().min(1, 'Equipment identifier is required').max(EQUIPMENT_IDENTIFIER_MAX_LENGTH),
+  purchaseDate: handoverDate.nullable().optional(),
+  operationalStatus: z.enum(EQUIPMENT_OPERATIONAL_STATUSES).default('OPERATIONAL'),
+  notes: z.string().trim().max(EQUIPMENT_NOTES_MAX_LENGTH).default(''),
+});
+
+export const updateEquipmentSchema = z.strictObject({
+  name: z.string().trim().min(1, 'Equipment name is required').max(EQUIPMENT_NAME_MAX_LENGTH).optional(),
+  category: z.enum(EQUIPMENT_CATEGORIES).optional(),
+  identifier: z.string().trim().min(1, 'Equipment identifier is required').max(EQUIPMENT_IDENTIFIER_MAX_LENGTH).optional(),
+  purchaseDate: handoverDate.nullable().optional(),
+  operationalStatus: z.enum(EQUIPMENT_OPERATIONAL_STATUSES).optional(),
+  isActive: z.boolean().optional(),
+  notes: z.string().trim().max(EQUIPMENT_NOTES_MAX_LENGTH).optional(),
+}).refine((val) => Object.keys(val).length > 0, 'Provide at least one field to update.');
+
+export const createMaintenanceRecordSchema = z.strictObject({
+  equipmentId: z.string().uuid('Select a valid equipment item'),
+  status: z.enum(['SCHEDULED', 'COMPLETED']).default('SCHEDULED'),
+  scheduledDate: handoverDate.nullable().optional(),
+  serviceDate: handoverDate.nullable().optional(),
+  description: z.string().trim().min(1, 'Maintenance description is required').max(MAINTENANCE_DESCRIPTION_MAX_LENGTH),
+  responsibleMemberId: z.string().uuid('Select a valid staff member').nullable().optional(),
+}).superRefine((val, ctx) => {
+  if (val.status === 'SCHEDULED' && !val.scheduledDate) {
+    ctx.addIssue({ code: 'custom', message: 'Scheduled date is required', path: ['scheduledDate'] });
+  }
+  if (val.status === 'COMPLETED' && !val.serviceDate) {
+    ctx.addIssue({ code: 'custom', message: 'Service date is required', path: ['serviceDate'] });
+  }
+});
+
+export const updateMaintenanceRecordSchema = z.strictObject({
+  action: z.enum(['COMPLETE', 'CANCEL']),
+  serviceDate: handoverDate.nullable().optional(),
+  description: z.string().trim().min(1).max(MAINTENANCE_DESCRIPTION_MAX_LENGTH).optional(),
+  responsibleMemberId: z.string().uuid().nullable().optional(),
+}).superRefine((val, ctx) => {
+  if (val.action === 'COMPLETE' && !val.serviceDate) {
+    ctx.addIssue({ code: 'custom', message: 'Service date is required to complete maintenance', path: ['serviceDate'] });
+  }
+});
