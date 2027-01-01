@@ -35,23 +35,34 @@ export default function AdminFeedbackPage() {
   const [complaintsOnly, setComplaintsOnly] = useState(false);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [cursorStack, setCursorStack] = useState<Array<string | null>>([]);
+  const [currentCursor, setCurrentCursor] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [paging, setPaging] = useState(false);
 
-  const loadFeedback = useCallback(async () => {
+  const loadFeedback = useCallback(async (cursorOverride?: string | null) => {
+    setPaging(true);
     try {
       const params = new URLSearchParams();
       if (complaintsOnly) params.set('complaintsOnly', 'true');
       if (from) params.set('from', from);
       if (to) params.set('to', to);
+      const activeCursor = cursorOverride !== undefined ? cursorOverride : currentCursor;
+      if (activeCursor) params.set('cursor', activeCursor);
       const res = await fetch(`/api/admin/feedback?${params.toString()}`, { cache: 'no-store' });
       const json = await res.json();
       if (res.ok) {
         setAnalytics(json.analytics);
         setRows(json.feedback || []);
+        setNextCursor(json.pagination?.nextCursor ?? null);
+        setHasMore(Boolean(json.pagination?.hasMore));
       }
     } finally {
       setLoading(false);
+      setPaging(false);
     }
-  }, [complaintsOnly, from, to]);
+  }, [complaintsOnly, from, to, currentCursor]);
 
   useEffect(() => {
     const t = setTimeout(() => void loadFeedback(), 0);
@@ -77,7 +88,11 @@ export default function AdminFeedbackPage() {
             <input
               type="checkbox"
               checked={complaintsOnly}
-              onChange={(e) => setComplaintsOnly(e.target.checked)}
+              onChange={(e) => {
+                setCursorStack([]);
+                setCurrentCursor(null);
+                setComplaintsOnly(e.target.checked);
+              }}
               className="h-4 w-4 accent-[#c2410c]"
             />
             Complaints only
@@ -86,14 +101,22 @@ export default function AdminFeedbackPage() {
             type="date"
             aria-label="From date"
             value={from}
-            onChange={(e) => setFrom(e.target.value)}
+            onChange={(e) => {
+              setCursorStack([]);
+              setCurrentCursor(null);
+              setFrom(e.target.value);
+            }}
             className="h-9 rounded-lg border border-[#171717]/15 px-2.5 text-xs"
           />
           <input
             type="date"
             aria-label="To date"
             value={to}
-            onChange={(e) => setTo(e.target.value)}
+            onChange={(e) => {
+              setCursorStack([]);
+              setCurrentCursor(null);
+              setTo(e.target.value);
+            }}
             className="h-9 rounded-lg border border-[#171717]/15 px-2.5 text-xs"
           />
           <Button size="sm" variant="outline" onClick={() => void loadFeedback()}>
@@ -174,6 +197,35 @@ export default function AdminFeedbackPage() {
               </p>
             </Card>
           ))}
+        </div>
+      )}
+      {(cursorStack.length > 0 || hasMore) && (
+        <div className="flex items-center justify-between pt-2">
+          <button
+            type="button"
+            disabled={cursorStack.length === 0 || paging}
+            onClick={() => {
+              const prevCursor = cursorStack[cursorStack.length - 1] ?? null;
+              setCursorStack((s) => s.slice(0, -1));
+              setCurrentCursor(prevCursor);
+            }}
+            className="rounded-lg border border-[#171717]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#171717] disabled:opacity-40"
+          >
+            Previous
+          </button>
+          <span className="text-xs text-[#737373]">Page {cursorStack.length + 1}</span>
+          <button
+            type="button"
+            disabled={!hasMore || !nextCursor || paging}
+            onClick={() => {
+              if (!nextCursor) return;
+              setCursorStack((s) => [...s, currentCursor]);
+              setCurrentCursor(nextCursor);
+            }}
+            className="rounded-lg border border-[#171717]/15 bg-white px-3 py-1.5 text-xs font-medium text-[#171717] disabled:opacity-40"
+          >
+            Next
+          </button>
         </div>
       )}
     </div>
