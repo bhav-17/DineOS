@@ -5,10 +5,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 # Hard-coded local Supabase connection; reject supplied remote DB settings.
 unset PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGSERVICE PGPASSFILE PGOPTIONS
 export PGCONNECT_TIMEOUT=5
+DB_PORT="${SUPABASE_DB_PORT:-54322}"
+if [[ ! "$DB_PORT" =~ ^[0-9]+$ ]] || (( DB_PORT < 1 || DB_PORT > 65535 )); then
+  echo "Invalid SUPABASE_DB_PORT: $DB_PORT" >&2
+  exit 1
+fi
 
 run_sql() {
   PGPASSWORD=postgres PGOPTIONS='-c rls.test.local_only=yes' \
-    psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54322 -U postgres -d postgres "$@"
+    psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$DB_PORT" -U postgres -d postgres "$@"
 }
 
 # Fixed synthetic UUIDs isolated from tenant-isolation.sql fixtures.
