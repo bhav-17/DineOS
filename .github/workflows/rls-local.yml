@@ -21,16 +21,55 @@ jobs:
         run: supabase --version
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
-      - name: Verify local ports
+      - name: Prepare isolated migration workspace and select a free database port
+        shell: bash
         run: |
-          grep -qx 'port = 54322' supabase/config.toml
-          grep -qx 'project_id = "restro-os"' supabase/config.toml
-      - name: Prepare isolated migration workspace
-        run: |
+          set -euo pipefail
           workspace="$(mktemp -d)"
           cp -a supabase "$workspace/supabase"
+          # Use config.toml as the sole source in this disposable workspace.
+          # Supabase CLI gives config.jsonc precedence if both files exist.
+          rm -f "$workspace/supabase/config.jsonc"
+          test -f "$workspace/supabase/config.toml"
+          grep -qx 'project_id = "restro-os"' "$workspace/supabase/config.toml"
           bash tests/rls/prepare-local-migrations.sh "$workspace"
+
+          db_port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("0.0.0.0", 0)); print(s.getsockname()[1]); s.close()')"
+          python3 - "$workspace/supabase/config.toml" "$db_port" <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path(sys.argv[1])
+          port = int(sys.argv[2])
+          lines = path.read_text().splitlines()
+          in_db = False
+          replacements = 0
+          for index, line in enumerate(lines):
+              section = re.match(r"^\s*\[([^]]+)\]\s*$", line)
+              if section:
+                  in_db = section.group(1) == "db"
+                  continue
+              if in_db and re.match(r"^\s*port\s*=", line):
+                  lines[index] = re.sub(r"(^\s*port\s*=\s*)\d+\s*$", rf"\g<1>{port}", line)
+                  replacements += 1
+          if replacements != 1:
+              raise SystemExit(f"Expected exactly one [db].port setting, found {replacements}")
+          path.write_text("\n".join(lines) + "\n")
+          PY
           echo "RLS_WORKSPACE=$workspace" >> "$GITHUB_ENV"
+          echo "SUPABASE_DB_PORT=$db_port" >> "$GITHUB_ENV"
+          echo "Selected isolated local Supabase database port: $db_port"
+      - name: Verify selected database port is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ss -H -ltn "sport = :$SUPABASE_DB_PORT" | grep -q .; then
+            echo "Database port $SUPABASE_DB_PORT is already listening" >&2
+            exit 1
+          fi
+          if docker ps --format '{{.Ports}}' | grep -Eq "(0\.0\.0\.0|:::):\${SUPABASE_DB_PORT}->"; then
+            echo "Database port $SUPABASE_DB_PORT is already published by a Docker container" >&2
+            exit 1
+          fi
+          echo "Database port $SUPABASE_DB_PORT is available"
       - name: Start isolated local Supabase
         run: supabase --workdir "$RLS_WORKSPACE" start
       - name: Apply local migrations and seed
@@ -40,6 +79,6 @@ jobs:
       - name: Stop isolated Supabase
         if: always()
         run: |
-          if [ -n "${RLS_WORKSPACE:-}" ]; then
+          if [ -n "\${RLS_WORKSPACE:-}" ]; then
             supabase --workdir "$RLS_WORKSPACE" stop --no-backup
           fi
