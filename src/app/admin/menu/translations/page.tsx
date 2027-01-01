@@ -13,6 +13,7 @@ interface TranslationRow {
   name: string;
   description?: string | null;
   groupName?: string;
+  updatedAt?: string;
   translations?: MenuTranslations;
 }
 
@@ -61,9 +62,20 @@ export default function AdminMenuTranslationsPage() {
           kind: row.kind,
           id: row.id,
           translations: changes[row.id] ?? row.translations ?? {},
+          ...(row.updatedAt ? { expectedUpdatedAt: row.updatedAt } : {}),
         }),
       });
-      if (!response.ok) throw new Error('Failed to save translations');
+      const json = await response.json().catch(() => ({}));
+      if (response.status === 409) {
+        toast({
+          title: 'Translation conflict',
+          msg: json.error || 'This record was updated elsewhere. Refreshing latest translations.',
+          kind: 'error',
+        });
+        await reload();
+        return;
+      }
+      if (!response.ok) throw new Error(json.error || 'Failed to save translations');
       toast({ title: 'Translations saved', kind: 'success' });
       await reload();
     } catch {

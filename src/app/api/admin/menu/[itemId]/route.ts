@@ -11,7 +11,15 @@ export async function PATCH(
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.MENU_MANAGE);
     const { itemId } = await context.params;
-    const body = await request.json();
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: 'Request body must be valid JSON.' },
+        { status: 400 }
+      );
+    }
     const item = await updateMenuItem(actor, itemId, body, getClientIp(request));
     return NextResponse.json({ item });
   } catch (err) {
@@ -26,7 +34,19 @@ export async function DELETE(
   try {
     const actor = await requireRestaurantAccess(['OWNER', 'MANAGER'], PERMISSIONS.MENU_MANAGE);
     const { itemId } = await context.params;
-    const item = await archiveMenuItem(actor, itemId, getClientIp(request));
+    let options: unknown = undefined;
+    const rawText = await request.text();
+    if (rawText.trim().length > 0) {
+      try {
+        options = JSON.parse(rawText);
+      } catch {
+        return NextResponse.json(
+          { error: 'Request body must be valid JSON.' },
+          { status: 400 }
+        );
+      }
+    }
+    const item = await archiveMenuItem(actor, itemId, getClientIp(request), options);
     return NextResponse.json({ item });
   } catch (err) {
     return jsonError(err);

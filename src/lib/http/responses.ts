@@ -7,7 +7,10 @@ export function jsonError(err: unknown) {
     return NextResponse.json({ error: err.message }, { status: err.statusCode });
   }
   if (err instanceof DomainError) {
-    return NextResponse.json({ error: err.message }, { status: err.statusCode });
+    return NextResponse.json(
+      { error: err.message, ...(err.details ?? {}) },
+      { status: err.statusCode }
+    );
   }
   if (err instanceof ServiceUnavailableError) {
     return NextResponse.json({ error: err.message }, { status: err.statusCode });

@@ -18,6 +18,7 @@ const menuItem = {
   availabilityReason: 'AVAILABLE',
   isPopular: true,
   isRecommended: false,
+  updatedAt: EARLIER,
   customizations: [],
 };
 const option = { priceDeltaPaise: 0, maxSelections: 1, isAvailable: true };

@@ -78,6 +78,8 @@ export interface MenuCsvRowResult {
   categoryName: string;
   /** Present for `update` rows: the existing dish this row targets. */
   itemId?: string;
+  /** Present for `update` rows: the dish version timestamp seen at preview time. */
+  expectedUpdatedAt?: string;
   /** Validated payload, present for `create`/`update` rows. */
   input?: MenuCsvRowInput;
   /** Why the row is skipped or invalid. Empty for clean create/update. */
@@ -259,7 +261,7 @@ const normaliseKey = (value: string) => value.trim().toLowerCase().replace(/\s+/
 export function previewMenuCsvImport(
   csvText: string,
   categories: Pick<MenuCategoryModel, 'id' | 'name'>[],
-  existingItems: Pick<MenuItemModel, 'id' | 'categoryId' | 'name'>[]
+  existingItems: Array<Pick<MenuItemModel, 'id' | 'categoryId' | 'name'> & { updatedAt?: string }>
 ): MenuCsvPreview {
   let table: CsvRow[];
   try {
@@ -393,7 +395,7 @@ export function previewMenuCsvImport(
 
     // Tenant isolation: an item_id from another restaurant (or a deleted
     // dish) is simply "not found" here — it can never become an update.
-    let target: Pick<MenuItemModel, 'id' | 'categoryId' | 'name'> | undefined;
+    let target: (Pick<MenuItemModel, 'id' | 'categoryId' | 'name'> & { updatedAt?: string }) | undefined;
     if (itemId) {
       target = itemById.get(itemId);
       if (!target) {
@@ -465,7 +467,16 @@ export function previewMenuCsvImport(
     };
 
     if (target) {
-      rows.push({ row: rowNumber, action: 'update', name, categoryName, itemId: target.id, input, errors: [] });
+      rows.push({
+        row: rowNumber,
+        action: 'update',
+        name,
+        categoryName,
+        itemId: target.id,
+        expectedUpdatedAt: target.updatedAt,
+        input,
+        errors: [],
+      });
       return;
     }
 

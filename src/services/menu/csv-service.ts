@@ -1,6 +1,7 @@
 import 'server-only';
 import type { ActiveMembershipContext } from '@/lib/auth/session';
 import { DomainError } from '@/lib/errors';
+import { menuCsvApplyVersionsSchema } from '@/lib/validations/schemas';
 import { createMenuItem, listAdminMenuAndCategories, updateMenuItem } from './index';
 import {
   MENU_CSV_MAX_BYTES,
@@ -72,8 +73,17 @@ export async function previewMenuCsv(
 export async function applyMenuCsv(
   actor: ActiveMembershipContext,
   csvText: unknown,
-  ipAddress?: string | null
+  ipAddress?: string | null,
+  rawExpectedVersions?: unknown
 ): Promise<MenuCsvApplyReport> {
+  const parsedVersions = menuCsvApplyVersionsSchema.safeParse(rawExpectedVersions);
+  if (!parsedVersions.success) {
+    throw new DomainError(
+      parsedVersions.error.issues[0]?.message || 'Invalid expectedVersions map.',
+      400
+    );
+  }
+  const expectedVersions = parsedVersions.data;
   const preview = await previewMenuCsv(actor, csvText);
   const report: MenuCsvApplyReport = { created: 0, updated: 0, skipped: 0, failed: 0, rows: [] };
 
@@ -94,10 +104,17 @@ export async function applyMenuCsv(
     }
     try {
       if (row.action === 'update' && row.itemId) {
+        const expectedUpdatedAt = expectedVersions?.[row.itemId] ?? row.expectedUpdatedAt;
         // No `customizations` key: CSV updates must not wipe the dish's
         // existing variants/add-ons (updateMenuItem only replaces them
-        // when the key is present).
-        await updateMenuItem(actor, row.itemId, row.input, ipAddress);
+        // when the key is present). Pass expectedUpdatedAt so concurrent
+        // edits since preview (or mid-import) fail instead of overwriting.
+        await updateMenuItem(
+          actor,
+          row.itemId,
+          expectedUpdatedAt ? { ...row.input, expectedUpdatedAt } : row.input,
+          ipAddress
+        );
         report.updated += 1;
         record(row, 'updated');
       } else {

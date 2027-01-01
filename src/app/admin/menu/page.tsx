@@ -47,6 +47,7 @@ interface MenuItemRow {
   isAvailable: boolean;
   isPopular: boolean;
   isRecommended: boolean;
+  updatedAt: string;
   customizations: Array<{
     id: string;
     groupName: string;
@@ -69,6 +70,11 @@ export default function AdminMenuPage() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<MenuItemRow | null>(null);
+  const [conflict, setConflict] = useState<{
+    message: string;
+    currentItem: MenuItemRow | null;
+    changedFields: string[];
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   // Images stored while the form is open.
@@ -108,28 +114,9 @@ export default function AdminMenuPage() {
     return () => clearTimeout(t);
   }, [loadData]);
 
-  const openCreate = () => {
-    setEditing(null);
-    setForm({
-      categoryId: categories[0]?.id || '',
-      name: '',
-      description: '',
-      priceRupees: '199',
-      imageUrl: '',
-      dietaryType: 'VEG',
-      prepTimeMinutes: '15',
-      isAvailable: true,
-      isPopular: false,
-      isRecommended: false,
-    });
-    setCustomizations([]);
-    setScheduleEnabled(false);
-    setAvailabilityWindows([]);
-    setModalOpen(true);
-  };
-
-  const openEdit = (item: MenuItemRow) => {
+  const applyItemToForm = (item: MenuItemRow) => {
     setEditing(item);
+    setConflict(null);
     setForm({
       categoryId: item.categoryId,
       name: item.name,
@@ -155,11 +142,72 @@ export default function AdminMenuPage() {
         isAvailable: c.isAvailable,
       }))
     );
+  };
+
+  const getChangedFields = (base: MenuItemRow, latest: MenuItemRow): string[] => {
+    const changed: string[] = [];
+    if (base.name !== latest.name) changed.push('name');
+    if (base.description !== latest.description) changed.push('description');
+    if (base.pricePaise !== latest.pricePaise) changed.push('price');
+    if (base.categoryId !== latest.categoryId) changed.push('category');
+    if (base.isAvailable !== latest.isAvailable) changed.push('availability');
+    if (base.dietaryType !== latest.dietaryType) changed.push('dietary label');
+    if (base.prepTimeMinutes !== latest.prepTimeMinutes) changed.push('prep time');
+    if (base.imageUrl !== latest.imageUrl) changed.push('image');
+    if (base.isPopular !== latest.isPopular || base.isRecommended !== latest.isRecommended) {
+      changed.push('badges');
+    }
+    if (JSON.stringify(base.availabilityWindows ?? null) !== JSON.stringify(latest.availabilityWindows ?? null)) {
+      changed.push('schedule');
+    }
+    if (JSON.stringify(base.customizations) !== JSON.stringify(latest.customizations)) {
+      changed.push('options');
+    }
+    return changed;
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    setConflict(null);
+    setForm({
+      categoryId: categories[0]?.id || '',
+      name: '',
+      description: '',
+      priceRupees: '199',
+      imageUrl: '',
+      dietaryType: 'VEG',
+      prepTimeMinutes: '15',
+      isAvailable: true,
+      isPopular: false,
+      isRecommended: false,
+    });
+    setCustomizations([]);
+    setScheduleEnabled(false);
+    setAvailabilityWindows([]);
     setModalOpen(true);
+  };
+
+  const openEdit = (item: MenuItemRow) => {
+    applyItemToForm(item);
+    setModalOpen(true);
+  };
+
+  const reloadLatestIntoEditor = async () => {
+    if (conflict?.currentItem) {
+      const latest = conflict.currentItem;
+      setItems((prev) => prev.map((entry) => (entry.id === latest.id ? latest : entry)));
+      applyItemToForm(latest);
+      toast({ title: 'Loaded latest dish values', kind: 'success' });
+      return;
+    }
+    await loadData();
+    setConflict(null);
+    closeModal();
   };
 
   const closeModal = () => {
     setModalOpen(false);
+    setConflict(null);
     setUploading(false);
     const imageIds = uploadedImages.current;
     uploadedImages.current = [];
@@ -177,6 +225,7 @@ export default function AdminMenuPage() {
     setSubmitting(true);
     try {
       const payload = {
+        ...(editing ? { expectedUpdatedAt: editing.updatedAt } : {}),
         categoryId: form.categoryId,
         name: form.name,
         description: form.description,
@@ -206,6 +255,25 @@ export default function AdminMenuPage() {
         body: JSON.stringify(payload),
       });
       const json = await res.json();
+      if (res.status === 409 && editing) {
+        const currentItem = (json.currentItem ?? null) as MenuItemRow | null;
+        if (currentItem) {
+          setItems((prev) => prev.map((entry) => (entry.id === currentItem.id ? currentItem : entry)));
+        }
+        setConflict({
+          message:
+            json.error ||
+            'This dish was updated by another staff member. Refresh to review the latest values before saving.',
+          currentItem,
+          changedFields: currentItem ? getChangedFields(editing, currentItem) : [],
+        });
+        toast({
+          title: 'Edit conflict detected',
+          msg: 'Another staff member updated this dish. Review the latest values before saving.',
+          kind: 'error',
+        });
+        return;
+      }
       if (!res.ok) {
         toast({ title: json.error || 'Could not save dish', kind: 'error' });
         return;
@@ -222,23 +290,54 @@ export default function AdminMenuPage() {
     const res = await fetch(`/api/admin/menu/${item.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isAvailable: !item.isAvailable }),
+      body: JSON.stringify({
+        isAvailable: !item.isAvailable,
+        expectedUpdatedAt: item.updatedAt,
+      }),
     });
-    if (res.ok) {
+    const json = await res.json().catch(() => ({}));
+    if (res.status === 409) {
       toast({
-        title: `${item.name} marked ${item.isAvailable ? 'out of stock' : 'available'}`,
-        kind: 'success',
+        title: 'Dish was updated elsewhere',
+        msg: json.error || 'Refreshing latest menu values.',
+        kind: 'error',
       });
       await loadData();
+      return;
     }
+    if (!res.ok) {
+      toast({ title: json.error || 'Could not update availability', kind: 'error' });
+      return;
+    }
+    toast({
+      title: `${item.name} marked ${item.isAvailable ? 'out of stock' : 'available'}`,
+      kind: 'success',
+    });
+    await loadData();
   };
 
   const handleArchive = async (item: MenuItemRow) => {
-    const res = await fetch(`/api/admin/menu/${item.id}`, { method: 'DELETE' });
-    if (res.ok) {
-      toast({ title: `Archived ${item.name}`, kind: 'success' });
+    const res = await fetch(`/api/admin/menu/${item.id}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUpdatedAt: item.updatedAt }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.status === 409) {
+      toast({
+        title: 'Dish was updated elsewhere',
+        msg: json.error || 'Refreshing latest menu values.',
+        kind: 'error',
+      });
       await loadData();
+      return;
     }
+    if (!res.ok) {
+      toast({ title: json.error || 'Could not archive dish', kind: 'error' });
+      return;
+    }
+    toast({ title: `Archived ${item.name}`, kind: 'success' });
+    await loadData();
   };
 
   const filteredItems = useMemo(() => {
@@ -403,6 +502,40 @@ export default function AdminMenuPage() {
         description="Menu changes do not alter historical order snapshots."
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {conflict && (
+            <div
+              role="alert"
+              className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2"
+            >
+              <p className="font-semibold">Update conflict — newer version saved on the server</p>
+              <p>{conflict.message}</p>
+              {conflict.changedFields.length > 0 && (
+                <p>
+                  Updated fields: <span className="font-medium">{conflict.changedFields.join(', ')}</span>
+                </p>
+              )}
+              {conflict.currentItem && (
+                <p className="text-amber-900">
+                  Latest dish: <span className="font-medium">{conflict.currentItem.name}</span> ·{' '}
+                  {formatINR(conflict.currentItem.pricePaise)} ·{' '}
+                  {conflict.currentItem.isAvailable ? 'In stock' : 'Out of stock'}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void reloadLatestIntoEditor()}
+                >
+                  Load latest values
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={closeModal}>
+                  Close editor
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
               label="Category"

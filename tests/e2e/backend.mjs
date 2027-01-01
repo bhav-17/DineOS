@@ -796,9 +796,23 @@ function handleRpc(name, body, res) {
 
   if (name === 'rpc_update_menu_item') {
     const item = db.tables.menu_items.find(
-      (m) => m.id === body.p_item_id && m.restaurant_id === body.p_restaurant_id
+      (m) => m.id === body.p_item_id && m.restaurant_id === body.p_restaurant_id && !m.is_archived
     );
     if (!item) return rpcError(res, 'RESTRO_ERR:404:Menu item not found.');
+    if (
+      body.p_expected_updated_at !== null &&
+      body.p_expected_updated_at !== undefined &&
+      item.updated_at !== body.p_expected_updated_at
+    ) {
+      return rpcError(
+        res,
+        'RESTRO_ERR:409:This menu item was changed by another staff member since you loaded it. Refresh to review the latest values before saving.'
+      );
+    }
+    const prevMs = Date.parse(item.updated_at);
+    const nextUpdatedAt = new Date(
+      Number.isFinite(prevMs) ? Math.max(Date.now(), prevMs + 1) : Date.now()
+    ).toISOString();
     const patch = {
       name: body.p_name !== null && body.p_name !== undefined ? body.p_name : item.name,
       description: body.p_update_description ? body.p_description : item.description,
@@ -808,7 +822,8 @@ function handleRpc(name, body, res) {
       is_recommended: body.p_is_recommended !== null && body.p_is_recommended !== undefined ? body.p_is_recommended : item.is_recommended,
       prep_time_minutes: body.p_prep_time_minutes !== null && body.p_prep_time_minutes !== undefined ? body.p_prep_time_minutes : item.prep_time_minutes,
       category_id: body.p_category_id !== null && body.p_category_id !== undefined ? body.p_category_id : item.category_id,
-      updated_at: nowIso(),
+      availability_windows: body.p_update_availability_windows ? body.p_availability_windows : item.availability_windows,
+      updated_at: nextUpdatedAt,
     };
     Object.assign(item, patch);
     db.tables.staff_audit_logs.push({

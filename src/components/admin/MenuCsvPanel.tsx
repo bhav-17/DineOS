@@ -11,6 +11,8 @@ interface PreviewRow {
   action: 'create' | 'update' | 'skip' | 'error';
   name: string;
   categoryName: string;
+  itemId?: string;
+  expectedUpdatedAt?: string;
   errors: string[];
 }
 
@@ -75,10 +77,24 @@ export function MenuCsvPanel({ onImported }: { onImported: () => void | Promise<
   const post = async (mode: 'preview' | 'apply') => {
     setBusy(mode);
     try {
+      const expectedVersions =
+        mode === 'apply' && preview
+          ? Object.fromEntries(
+              preview.rows
+                .filter((row): row is PreviewRow & { itemId: string; expectedUpdatedAt: string } =>
+                  row.action === 'update' && Boolean(row.itemId) && Boolean(row.expectedUpdatedAt)
+                )
+                .map((row) => [row.itemId, row.expectedUpdatedAt])
+            )
+          : undefined;
       const res = await fetch('/api/admin/menu/csv', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ csv: csvText, mode }),
+        body: JSON.stringify(
+          mode === 'apply' && expectedVersions && Object.keys(expectedVersions).length > 0
+            ? { csv: csvText, mode, expectedVersions }
+            : { csv: csvText, mode }
+        ),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
