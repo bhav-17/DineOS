@@ -28,7 +28,7 @@ jobs:
           workspace="$(mktemp -d)"
           cp -a supabase "$workspace/supabase"
           # Use config.toml as the sole source in this disposable workspace.
-          # Supabase CLI gives config.jsonc precedence if both files exist.
+          # Supabase CLI gives config.jsonc precedence if both files are present.
           rm -f "$workspace/supabase/config.jsonc"
           test -f "$workspace/supabase/config.toml"
           grep -qx 'project_id = "restro-os"' "$workspace/supabase/config.toml"
@@ -65,7 +65,7 @@ jobs:
             echo "Database port $SUPABASE_DB_PORT is already listening" >&2
             exit 1
           fi
-          if docker ps --format '{{.Ports}}' | grep -Eq "(0\.0\.0\.0|:::):\${SUPABASE_DB_PORT}->"; then
+          if docker ps --format '{{.Ports}}' | grep -Eq "(0\.0\.0\.0|:::):${SUPABASE_DB_PORT}->"; then
             echo "Database port $SUPABASE_DB_PORT is already published by a Docker container" >&2
             exit 1
           fi
@@ -79,6 +79,6 @@ jobs:
       - name: Stop isolated Supabase
         if: always()
         run: |
-          if [ -n "\${RLS_WORKSPACE:-}" ]; then
+          if [ -n "${RLS_WORKSPACE:-}" ]; then
             supabase --workdir "$RLS_WORKSPACE" stop --no-backup
           fi
