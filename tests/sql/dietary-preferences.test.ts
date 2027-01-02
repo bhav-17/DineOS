@@ -12,7 +12,7 @@ describe('customer dietary preferences SQL & RLS', () => {
   it('persists preferences privately per customer account and enforces RLS', async () => {
     const db = new PGlite({ extensions: { pgcrypto } });
     await setupSchema(db);
-    await db.exec(readFileSync('docs/pending-migrations/customer_dietary_preferences.sql', 'utf8'));
+    await db.exec(readFileSync('supabase/migrations/00053_customer_dietary_preferences.sql', 'utf8'));
 
     for (const c of [customerA, customerB]) {
       await rows(db, 'INSERT INTO auth.users(id) VALUES ($1)', [c.user_id]);
@@ -50,6 +50,54 @@ describe('customer dietary preferences SQL & RLS', () => {
         [customerA.user_id]
       )
     ).rejects.toThrow();
+    await db.exec('ROLLBACK;');
+  }, 15000);
+
+  it('allows server-side SELECT, INSERT, and UPDATE through service_role', async () => {
+    const db = new PGlite({ extensions: { pgcrypto } });
+    await setupSchema(db);
+    await db.exec(readFileSync('supabase/migrations/00053_customer_dietary_preferences.sql', 'utf8'));
+
+    await rows(db, 'INSERT INTO auth.users(id) VALUES ($1)', [customerA.user_id]);
+    await rows(db, 'INSERT INTO profiles(id, full_name) VALUES ($1, $2)', [
+      customerA.user_id,
+      'Customer A',
+    ]);
+
+    await db.exec('BEGIN; SET LOCAL ROLE service_role;');
+    await rows(
+      db,
+      `INSERT INTO public.customer_dietary_preferences (customer_id, dietary_tags, filter_enabled)
+       VALUES ($1, ARRAY['VEG'], true)
+       ON CONFLICT (customer_id) DO UPDATE
+         SET dietary_tags = EXCLUDED.dietary_tags,
+             filter_enabled = EXCLUDED.filter_enabled`,
+      [customerA.user_id]
+    );
+
+    const inserted = await rows(
+      db,
+      'SELECT dietary_tags, filter_enabled FROM public.customer_dietary_preferences WHERE customer_id = $1',
+      [customerA.user_id]
+    );
+    expect(inserted).toEqual([{ dietary_tags: ['VEG'], filter_enabled: true }]);
+
+    await rows(
+      db,
+      `INSERT INTO public.customer_dietary_preferences (customer_id, dietary_tags, filter_enabled)
+       VALUES ($1, ARRAY['VEGAN'], false)
+       ON CONFLICT (customer_id) DO UPDATE
+         SET dietary_tags = EXCLUDED.dietary_tags,
+             filter_enabled = EXCLUDED.filter_enabled`,
+      [customerA.user_id]
+    );
+
+    const updated = await rows(
+      db,
+      'SELECT dietary_tags, filter_enabled FROM public.customer_dietary_preferences WHERE customer_id = $1',
+      [customerA.user_id]
+    );
+    expect(updated).toEqual([{ dietary_tags: ['VEGAN'], filter_enabled: false }]);
     await db.exec('ROLLBACK;');
   }, 15000);
 });

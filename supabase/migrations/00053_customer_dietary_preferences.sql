@@ -1,7 +1,4 @@
--- PENDING MIGRATION: customer_dietary_preferences.sql
--- DO NOT assign a numeric prefix inside supabase/migrations/ until issue #85 resolves
--- the existing migration version collisions. Once #85 lands, move this file into
--- supabase/migrations/<next_version>_customer_dietary_preferences.sql.
+-- Migration 00053: Customer dietary preferences (#193 / PR #214).
 
 CREATE TABLE IF NOT EXISTS public.customer_dietary_preferences (
   customer_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -16,6 +13,7 @@ ALTER TABLE public.customer_dietary_preferences ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.customer_dietary_preferences FROM PUBLIC, anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.customer_dietary_preferences TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON public.customer_dietary_preferences TO service_role;
 
 CREATE POLICY "Customers may read their own dietary preferences"
   ON public.customer_dietary_preferences FOR SELECT TO authenticated
