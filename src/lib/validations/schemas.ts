@@ -573,7 +573,15 @@ export const respondGameSchema = z.object({
   displayName: z.string().trim().min(1).max(40).optional(),
 });
 
+export const kitchenTicketPrintSchema = z.strictObject({
+  stationTicketId: z.uuid().nullable(),
+  requestId: z.uuid(),
+  reprintReason: z.enum(['LOST', 'UNREADABLE', 'DAMAGED']).nullable(),
+});
+
 export const staffAuditLogActions = [
+  'KITCHEN_TICKET_PRINT',
+  'KITCHEN_TICKET_REPRINT',
   'ALERT_ACKNOWLEDGED',
   'ALERT_ASSIGNED',
   'ALERT_RESOLVED',

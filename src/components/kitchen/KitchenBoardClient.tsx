@@ -15,6 +15,7 @@ import { useKitchenQueue } from '@/hooks/useKitchenQueue';
 import { useNotificationDelivery } from '@/hooks/useNotificationDelivery';
 import { requestJson } from '@/lib/http/request-json';
 import { cn, formatDateTime } from '@/lib/utils';
+import { KitchenTicketPrint } from '@/components/kitchen/KitchenTicketPrint';
 import { KitchenConnectionBar } from '@/components/kitchen/KitchenConnectionBar';
 import {
   canAdvanceTicket,
@@ -244,6 +245,7 @@ export function KitchenBoardClient({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest('[role=dialog]')) return;
       const action = resolveKdsShortcut(event, {
         editable: isEditableTarget(event.target),
         helpOpen: showShortcuts,
@@ -670,6 +672,7 @@ export function KitchenBoardClient({
                     )}
                   </div>
                 )}
+                <KitchenTicketPrint ticket={ticket} current={isCurrent} />
               </article>
             );
           })}

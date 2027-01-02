@@ -692,3 +692,29 @@ body {
 @media (prefers-reduced-motion:reduce) {
   .role-row, .role-icon { transition: none; }
 }
+
+/* Radix portals the preview directly to body. Only the selected ticket belongs on paper. */
+@media print {
+  body:has(> .kitchen-print-dialog) > :not(.kitchen-print-dialog),
+  .kitchen-print-dialog > :not(.kitchen-print-sheet) {
+    display: none !important;
+  }
+
+  .kitchen-print-dialog {
+    position: static;
+    transform: none;
+    translate: none;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    color: black;
+    background: white;
+    overflow-wrap: anywhere;
+  }
+
+  .kitchen-print-sheet li {
+    break-inside: avoid;
+  }
+}

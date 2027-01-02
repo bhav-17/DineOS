@@ -25,6 +25,14 @@ The existing `rpc_transition_order_status` performs order status updates so inve
 
 Individual dish cancellation requires an adjustment to customer billing/refunds and is intentionally not exposed as a preparation-only operation. Removing an original order-item row automatically cascades its ticket-item link, but cancellation of charged lines must follow the restaurant's established financial workflow.
 
+## Ticket printing
+
+Apply `00046_kitchen_ticket_printing.sql` after station routing and before deploying the kitchen board. No backfill is needed. Staff can preview a ticket, print it, or reopen it to request a reprint with a reason. Each station ticket has its own print history. Legacy orders use the order ID.
+
+The service-role RPC checks the active membership and assigned station on each request. It locks the parent order to serialize prints and records the actor, order, timestamp and reason in `staff_audit_logs`. A retry using the same request ID does not add another event. The log records requests because a browser cannot confirm physical delivery. The owner can filter the audit log by `KITCHEN_TICKET_PRINT` or `KITCHEN_TICKET_REPRINT`.
+
+If the print dialog fails to open, retry in the same preview. Print styles isolate the selected ticket. Neither print nor reprint changes preparation or order status.
+
 ## Verification
 
 Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build`. The new `tests/unit/preparation-station-routing.test.ts` checks default routing, multi-station mapping, partial readiness, cancellation roll-up, and duplicate/out-of-order transitions. `tests/integration/preparation-station-routing.test.ts` applies the real migration in PGlite to verify routing, RLS, charges, historical orders, and cancellation. The required `station-concurrency` CI job runs three concurrent PostgreSQL 16 RPC tests against a newly initialized disposable `dineos_station_test` database, refuses skipped tests, and publishes JSON evidence. An independent 15-second KDS refresh handles JWT RLS limitations for multi-restaurant staff even while realtime is connected. Verify tenant and staff isolation in staging before enabling live station routing.

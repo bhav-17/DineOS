@@ -20,6 +20,8 @@ PATCH customer/profile|Update customer profile|customerProfileUpdate|{profile}|C
 GET customer/requests|List table requests|—|{requests}|Dining context
 POST customer/requests|Request table assistance or bill|customerRequest|alert result (201 or deduplicated 200)|Active dining session
 POST r/[restaurantSlug]/table/[qrToken]/join|Join a table session|restaurantSlug, qrToken; optional join body|joined session response|Table QR entry
+GET kitchen/orders/[orderId]/print|Preview a permitted kitchen ticket without logging a print|stationTicketId required for station-managed orders|ticket with printed flag, order and station context, dishes, modifiers and notes|auto
+POST kitchen/orders/[orderId]/print|Record a print request or explicit reprint for a permitted ticket|kitchenTicketPrint|ticket with printed flag, order and station context, dishes, modifiers and notes|auto
 GET kitchen/orders|List kitchen tickets|view=active or history; cursor, status, search, stationId optional|tickets, nextCursor, stockAlerts, overdueThresholdMinutes|auto
 PATCH orders/[orderId]/status|Advance or cancel an order|updateOrderStatus|{order}|auto
 GET staff/floor|Load floor overview|—|tables, orders, alerts|auto

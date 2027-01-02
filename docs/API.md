@@ -41,6 +41,8 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | Method and path | Purpose | Request | Success response | Access |
 |---|---|---|---|---|
 | `GET /api/kitchen/orders` | List kitchen tickets | view=active or history; cursor, status, search, stationId optional | tickets, nextCursor, stockAlerts, overdueThresholdMinutes | Staff: KITCHEN, MANAGER, OWNER · ORDERS_VIEW |
+| `GET /api/kitchen/orders/[orderId]/print` | Preview a permitted kitchen ticket without logging a print | stationTicketId required for station-managed orders | ticket with printed flag, order and station context, dishes, modifiers and notes | Staff: KITCHEN, MANAGER, OWNER · ORDERS_VIEW |
+| `POST /api/kitchen/orders/[orderId]/print` | Record a print request or explicit reprint for a permitted ticket | kitchenTicketPrint | ticket with printed flag, order and station context, dishes, modifiers and notes | Staff: KITCHEN, MANAGER, OWNER · ORDERS_VIEW |
 
 ### Staff
 
@@ -163,6 +165,7 @@ Named request schemas below correspond to exports in [schemas.ts](../src/lib/val
 - **customerProfileUpdate** — `{ fullName: string [2–120]; phone?: string [7–25] or  }`
 - **customerRequest** — `{ type: CALL_WAITER / BILL_REQUEST; note?: string […–240] }`
 - **handoverAction** — `{ action: ACKNOWLEDGE / RESOLVE }`
+- **kitchenTicketPrint** — `{ stationTicketId: uuid or null; requestId: uuid; reprintReason: LOST / UNREADABLE / DAMAGED or null }`
 - **menuCategory** — `{ name: string [2–80]; description?: string […–240] or ; displayOrder?: integer [0–9007199254740991] = 0; isActive?: boolean = true }`
 - **menuItem** — `{ categoryId: uuid; name: string [2–120]; description?: string […–500] or ; pricePaise: integer [0–9007199254740991]; imageUrl?: uri or ; dietaryType?: VEG / NON_VEG / EGG / VEGAN = "VEG"; prepTimeMinutes?: integer [0–240] = 15; isAvailable?: boolean = true; isPopular?: boolean = false; isRecommended?: boolean = false; customizations?: array of { groupName: string [1–60]; optionType: VARIANT / ADDON; name: string [1–80]; priceDeltaPaise: integer [-9007199254740991–9007199254740991]; isRequired?: boolean = false; maxSelections?: integer [1–20] = 1; isAvailable?: boolean = true; displayOrder?: integer [0–9007199254740991] = 0 } }`
 - **menuTranslationUpdate** — `{ kind: category / item / customization; id: uuid; translations: { en?: { name?: string […–120]; description?: string […–500]; groupName?: string […–60] }; hi?: { name?: string […–120]; description?: string […–500]; groupName?: string […–60] }; es?: { name?: string […–120]; description?: string […–500]; groupName?: string […–60] } } }`
@@ -225,6 +228,12 @@ Outside the restaurant's opening hours a new order returns 409 and nothing is cr
 ```
 
 `GET /api/staff/bookings/slots` takes `date`, `tableId`, `durationMinutes` and an optional `editId` to exclude the booking being edited. Suggestions are local start times. Booking writes recheck hours and table holds. The customer menu and context expose today's `hoursException` as the interval, `closed` or null.
+
+### Kitchen ticket printing
+
+Use `GET /api/kitchen/orders/[orderId]/print` for a preview. Include `stationTicketId` for routed orders. The response contains only kitchen details and a `printed` flag. The preview does not create an audit event.
+
+Send `POST` to the same path with a fresh UUID for each deliberate request. Use null for a legacy order's station ticket and null for the first print's reason. For a reprint, choose `LOST`, `UNREADABLE` or `DAMAGED`. Retry an uncertain request with the original UUID and identical fields. A competing first print returns 409. The server checks access again before returning the ticket.
 
 ### Kitchen queue and floor overview
 

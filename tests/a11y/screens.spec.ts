@@ -147,6 +147,47 @@ test.describe('kitchen', () => {
     await check(page, 'kitchen-offline');
   });
 
+  test('prints only the selected ticket and retries a blocked print with the same request', async ({ page }) => {
+    await signIn(page, 'KITCHEN');
+    const requests: Array<{ requestId: string; reprintReason: string | null }> = [];
+    await page.route('**/api/kitchen/orders/order-1/print', async route => {
+      if (route.request().method() === 'POST') requests.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ticket: {
+        orderNumber: 1, tableNumber: 'T1', stationName: null, note: 'Serve together',
+        printed: requests.length > 0,
+        items: [{ name: 'Test Biryani', quantity: 2, note: 'No nuts', modifiers: [] }],
+      } } });
+    });
+    await page.goto('/kitchen');
+    const open = page.getByRole('button', { name: 'Print ticket for Order #1', exact: true });
+    await open.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('No nuts', { exact: false })).toBeVisible();
+    await check(page, 'kitchen-print');
+    await page.evaluate(() => { window.print = () => { throw new Error('Blocked'); }; });
+    await dialog.getByRole('button', { name: 'Print ticket' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('blocked');
+    await page.evaluate(() => { window.print = () => { window.dispatchEvent(new Event('beforeprint')); }; });
+    await dialog.getByRole('button', { name: 'Retry print' }).click();
+    await expect(dialog.getByRole('status')).toContainText('Print requested');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toEqual(requests[1]);
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.kitchen-print-sheet')).toBeVisible();
+    await expect(page.locator('article').first()).toBeHidden();
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await open.click();
+    const reprint = dialog.getByRole('button', { name: 'Reprint ticket' });
+    await expect(reprint).toBeDisabled();
+    await dialog.getByLabel('Reprint reason').selectOption('LOST');
+    await reprint.click();
+    await expect(dialog.getByRole('status')).toContainText('Print requested');
+    expect(requests[2].requestId).not.toEqual(requests[0].requestId);
+    expect(requests[2].reprintReason).toBe('LOST');
+  });
+
   test('board with no orders', async ({ page }) => {
     await page.route('**/api/kitchen/orders*', (route) =>
       route.fulfill({ json: { tickets: [], stations: [], overdueThresholdMinutes: 15, stockAlerts: [] } })

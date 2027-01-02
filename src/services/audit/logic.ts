@@ -138,6 +138,11 @@ export function sanitizeAuditLogMetadata(metadata: unknown): Record<string, unkn
       continue;
     }
 
+    if (key === 'reprintReason' && (value === 'LOST' || value === 'UNREADABLE' || value === 'DAMAGED')) {
+      safe[key] = value;
+      continue;
+    }
+
     if (STRING_KEYS.has(key)) {
       if (typeof value !== 'string') continue;
       const trimmed = value.trim();
