@@ -5,9 +5,11 @@ import { Badge, Card, EmptyState, Spinner } from '@/components/ui/primitives';
 import { formatINR } from '@/lib/utils';
 import { FinancialSummary } from './financial-summary';
 import { KitchenPreparation } from './kitchen-preparation';
+import { ReservationAttendance } from './reservation-attendance';
 import { WeekdayDemand } from './weekday-demand';
 import type { aggregateWeekdayDemand } from '@/services/analytics/logic';
 import type { aggregateKitchenPreparation } from '@/services/analytics/kitchen-preparation';
+import type { aggregateReservationAttendance } from '@/services/analytics/reservation-attendance';
 import {
   analyticsCsvFilename,
   applyAnalyticsLoadResult,
@@ -22,6 +24,7 @@ import {
 interface AnalyticsData {
   weekdayDemand: ReturnType<typeof aggregateWeekdayDemand> | null;
   kitchenPreparation: ReturnType<typeof aggregateKitchenPreparation> & { active: Array<{ status: string; count: number }> };
+  reservationAttendance: ReturnType<typeof aggregateReservationAttendance>;
   verifiedRevenuePaise: number;
   totalOrders: number;
   validOrdersCount: number;
@@ -373,6 +376,7 @@ export default function AdminAnalyticsPage() {
           </div>
 
           {analytics.kitchenPreparation && <KitchenPreparation report={analytics.kitchenPreparation} />}
+          {analytics.reservationAttendance && <ReservationAttendance report={analytics.reservationAttendance} />}
           {analytics.weekdayDemand && <WeekdayDemand demand={analytics.weekdayDemand} />}
 
           {/* Peak Hours */}

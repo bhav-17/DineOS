@@ -1,8 +1,11 @@
 import 'server-only';
 import type { ActiveMembershipContext } from '@/lib/auth/session';
-import { requireSupabaseDb, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
+import { requireSupabaseDb, throwSupabaseError, unwrapData, unwrapList, unwrapMaybe } from '@/lib/db';
 import { DomainError } from '@/lib/errors';
-import { bookingInputSchema, dateQueryBounds, restaurantDate, type BookingKind, type BookingStatus } from './logic';
+import {
+  attendanceForAction, bookingInputSchema, dateQueryBounds, restaurantDate,
+  type AttendanceStatus, type BookingKind, type BookingStatus,
+} from './logic';
 import { estimateWaitRange, sortWaitlist, waitingMinutes } from './waitlist-logic';
 
 interface BookingRow {
@@ -19,6 +22,8 @@ interface BookingRow {
   table_session_id: string | null;
   notified_at?: string | null;
   created_at?: string;
+  attendance_status?: AttendanceStatus | null;
+  attendance_recorded_at?: string | null;
 }
 
 function mapBooking(row: BookingRow) {
@@ -27,6 +32,8 @@ function mapBooking(row: BookingRow) {
     contact: row.contact, notes: row.notes, partySize: row.party_size,
     tableId: row.table_id, startsAt: row.starts_at, durationMinutes: row.duration_minutes,
     tableSessionId: row.table_session_id, notifiedAt: row.notified_at ?? null,
+    attendanceStatus: row.attendance_status ?? null,
+    attendanceRecordedAt: row.attendance_recorded_at ?? null,
   };
 }
 
@@ -68,12 +75,69 @@ export async function changeBooking(actor: ActiveMembershipContext, id: string |
     );
     return mapBooking(row);
   }
+  const attendance = attendanceForAction(action);
+  if (attendance) {
+    if (!id) throw new DomainError('Booking is required.', 400);
+    return mapBooking(unwrapData<BookingRow>(
+      await requireSupabaseDb().rpc('rpc_record_booking_attendance', {
+        p_restaurant_id: actor.restaurantId,
+        p_actor_user_id: actor.userId,
+        p_actor_member_id: actor.memberId,
+        p_booking_id: id,
+        p_attendance: attendance,
+      }), 'rpc_record_booking_attendance'
+    ));
+  }
   const row = unwrapData<BookingRow>(await requireSupabaseDb().rpc('rpc_floor_booking', {
     p_restaurant_id: actor.restaurantId, p_id: id, p_action: action, p_data: data,
   }), 'rpc_floor_booking');
   return mapBooking(row);
 }
 
+export async function listNoShowHistory(restaurantId: string, query: { page: number; pageSize: number }) {
+  const db = requireSupabaseDb();
+  const restaurant = unwrapMaybe(await db.from('restaurants').select('timezone')
+    .eq('id', restaurantId).maybeSingle<{ timezone: string }>(), 'noShowTimezone');
+  if (!restaurant) throw new DomainError('Restaurant not found.', 404);
+
+  const count = await db.from('floor_bookings').select('id', { count: 'exact', head: true })
+    .eq('restaurant_id', restaurantId).eq('status', 'NO_SHOW');
+  if (count.error) throwSupabaseError(count.error, 'countNoShows');
+  const total = count.count ?? 0;
+  const offset = (query.page - 1) * query.pageSize;
+
+  type NoShowRow = {
+    id: string; kind: BookingKind; guest_name: string; party_size: number; starts_at: string;
+    attendance_recorded_at: string | null; attendance_recorded_by: string | null;
+  };
+  const rows = offset >= total ? [] : unwrapList(
+    await db.from('floor_bookings')
+      .select('id,kind,guest_name,party_size,starts_at,attendance_recorded_at,attendance_recorded_by')
+      .eq('restaurant_id', restaurantId).eq('status', 'NO_SHOW')
+      .order('starts_at', { ascending: false }).order('id')
+      .range(offset, offset + query.pageSize - 1).returns<NoShowRow[]>(),
+    'listNoShows'
+  );
+  const staffIds = [...new Set(rows.map(r => r.attendance_recorded_by).filter((id): id is string => Boolean(id)))];
+  const staff = staffIds.length === 0 ? [] : unwrapList(
+    await db.from('profiles').select('id,full_name').in('id', staffIds)
+      .returns<Array<{ id: string; full_name: string | null }>>(),
+    'noShowStaff'
+  );
+  const staffNames = new Map(staff.map(s => [s.id, s.full_name]));
+  return {
+    timezone: restaurant.timezone,
+    total,
+    page: query.page,
+    pageSize: query.pageSize,
+    noShows: rows.map(row => ({
+      id: row.id, kind: row.kind, guestName: row.guest_name, partySize: row.party_size,
+      startsAt: row.starts_at, recordedAt: row.attendance_recorded_at,
+      recordedBy: row.attendance_recorded_by
+        ? staffNames.get(row.attendance_recorded_by) || 'Former staff member' : null,
+    })),
+  };
+}
 
 export async function listWaitlistGuidance(restaurantId: string, now = new Date()) {
   const db = requireSupabaseDb();

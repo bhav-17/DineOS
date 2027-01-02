@@ -61,8 +61,9 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `POST /api/staff/[memberId]/pin` | Set staff terminal PIN | setStaffPin | {ok} | Staff: OWNER, MANAGER, WAITER, KITCHEN |
 | `GET /api/staff/bookings` | List floor bookings | date, status optional | timezone, date, bookings | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
 | `POST /api/staff/bookings` | Create floor booking or waitlist entry | booking request | {booking} (201) | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
+| `GET /api/staff/bookings/no-shows` | List bookings marked as no-show | page, pageSize optional | timezone, total, page, pageSize, noShows | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
 | `PATCH /api/staff/bookings/[bookingId]` | Edit floor booking | booking request | {booking} | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
-| `POST /api/staff/bookings/[bookingId]` | Confirm, cancel, seat, or mark no-show | bookingAction | {booking} | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
+| `POST /api/staff/bookings/[bookingId]` | Confirm, mark arrived, cancel, seat, or mark no-show | bookingAction | {booking} | Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE |
 | `DELETE /api/staff/invitations/[invitationId]` | Revoke invitation | invitationId | {ok} | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 
 ### Admin

@@ -39,8 +39,9 @@ PATCH staff/[memberId]|Update staff member|staffUpdate|{member}|auto
 POST staff/[memberId]/pin|Set staff terminal PIN|setStaffPin|{ok}|auto
 GET staff/bookings|List floor bookings|date, status optional|timezone, date, bookings|auto
 POST staff/bookings|Create floor booking or waitlist entry|booking request|{booking} (201)|auto
+GET staff/bookings/no-shows|List bookings marked as no-show|page, pageSize optional|timezone, total, page, pageSize, noShows|auto
 PATCH staff/bookings/[bookingId]|Edit floor booking|booking request|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
-POST staff/bookings/[bookingId]|Confirm, cancel, seat, or mark no-show|bookingAction|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
+POST staff/bookings/[bookingId]|Confirm, mark arrived, cancel, seat, or mark no-show|bookingAction|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
 DELETE staff/invitations/[invitationId]|Revoke invitation|invitationId|{ok}|auto
 GET admin/analytics|Get analytics report|range=today,7d,30d,90d,custom; from,to for custom|range, analytics|auto
 GET admin/audit-logs|View owner staff audit logs|from,to (UTC YYYY-MM-DD), action, actorUserId, page, pageSize optional|logs, total, page, pageSize, filterOptions|auto

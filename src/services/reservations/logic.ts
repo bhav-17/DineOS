@@ -3,7 +3,9 @@ import { z } from 'zod';
 export const bookingStatuses = ['PENDING', 'CONFIRMED', 'WAITING', 'SEATED', 'CANCELLED', 'NO_SHOW'] as const;
 export type BookingStatus = typeof bookingStatuses[number];
 export type BookingKind = 'RESERVATION' | 'WAITLIST';
-export const bookingActions = ['CONFIRM', 'CANCEL', 'NO_SHOW', 'SEAT', 'NOTIFY'] as const;
+export const attendanceStatuses = ['ARRIVED', 'NO_SHOW', 'CANCELLED'] as const;
+export type AttendanceStatus = typeof attendanceStatuses[number];
+export const bookingActions = ['CONFIRM', 'ARRIVED', 'CANCEL', 'NO_SHOW', 'SEAT', 'NOTIFY'] as const;
 
 export const localDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
   const date = new Date(value + 'T00:00:00Z');
@@ -32,6 +34,35 @@ export const bookingFilterSchema = z.object({
   status: z.enum(bookingStatuses).optional(),
 });
 export const bookingIdSchema = z.string().uuid();
+export const noShowHistorySchema = z.object({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+// Actions that decide how a visit ended up. They are recorded with the staff
+// member and time instead of only changing the booking status.
+const attendanceByAction: Record<string, AttendanceStatus | undefined> = {
+  ARRIVED: 'ARRIVED', NO_SHOW: 'NO_SHOW', CANCEL: 'CANCELLED',
+};
+export function attendanceForAction(action: string): AttendanceStatus | null {
+  return attendanceByAction[action] ?? null;
+}
+
+type AttendanceBooking = {
+  kind: BookingKind; status: BookingStatus; startsAt: string; attendanceStatus: AttendanceStatus | null;
+};
+// These mirror rpc_record_booking_attendance, which makes the final decision.
+export const EARLY_ARRIVAL_HOURS = 12;
+export function canMarkArrived(booking: AttendanceBooking, nowMs: number): boolean {
+  return booking.kind === 'RESERVATION' && booking.status === 'CONFIRMED'
+    && booking.attendanceStatus !== 'ARRIVED'
+    && nowMs >= new Date(booking.startsAt).getTime() - EARLY_ARRIVAL_HOURS * 3600000;
+}
+export function canMarkNoShow(booking: AttendanceBooking, nowMs: number): boolean {
+  if (booking.attendanceStatus === 'ARRIVED') return false;
+  if (booking.kind === 'WAITLIST') return booking.status === 'WAITING';
+  return booking.status === 'CONFIRMED' && nowMs >= new Date(booking.startsAt).getTime();
+}
 
 export function restaurantDate(instant: string | Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {

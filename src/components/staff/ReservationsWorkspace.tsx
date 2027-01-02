@@ -4,14 +4,17 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Button, Card, Input, Modal, Select } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
 import {
-  bookingStatuses, restaurantLocalInput, type BookingKind, type BookingStatus,
+  bookingStatuses, canMarkArrived, canMarkNoShow, restaurantLocalInput,
+  type AttendanceStatus, type BookingKind, type BookingStatus,
 } from '@/services/reservations/logic';
 import { waitingMinutes, type WaitEstimate } from '@/services/reservations/waitlist-logic';
+import { NoShowHistory } from './NoShowHistory';
 
 type Booking = {
   id: string; kind: BookingKind; status: BookingStatus; guestName: string;
   contact: string | null; notes: string | null; partySize: number; tableId: string | null;
   startsAt: string; durationMinutes: number;
+  attendanceStatus: AttendanceStatus | null; attendanceRecordedAt: string | null;
 };
 type WaitlistEntry = Booking & {
   position: number;
@@ -23,6 +26,9 @@ type Table = { id: string; tableNumber: string; capacity: number; isActive: bool
 type Form = {
   kind: BookingKind; guestName: string; contact: string; notes: string; partySize: string;
   durationMinutes: string; tableId: string; localStart: string;
+};
+const attendanceLabels: Record<AttendanceStatus, string> = {
+  ARRIVED: 'Arrived', NO_SHOW: 'No-show recorded', CANCELLED: 'Cancelled',
 };
 const emptyForm = (): Form => ({
   kind: 'RESERVATION', guestName: '', contact: '', notes: '', partySize: '2',
@@ -45,6 +51,7 @@ export function ReservationsWorkspace() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [historyVersion, setHistoryVersion] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -102,6 +109,7 @@ export function ReservationsWorkspace() {
       toast({ title: 'Booking updated', kind: 'success' });
       setForm(null);
       setSeating(null);
+      setHistoryVersion(v => v + 1);
       await load();
     } catch (err) {
       toast({ title: err instanceof Error ? err.message : 'Could not update booking.', kind: 'error' });
@@ -214,7 +222,14 @@ export function ReservationsWorkspace() {
                   {restaurantLocalInput(b.startsAt, zone).replace('T', ' ')} · {b.durationMinutes} min · {b.kind === 'WAITLIST' ? 'Waitlist' : 'Reservation'} · Table {tableName(b.tableId)}
                 </p>
               </div>
-              <span className="text-sm font-medium">{b.status.replace('_', ' ')}</span>
+              <div className="text-right">
+                <span className="text-sm font-medium">
+                  {b.status === 'CONFIRMED' && b.attendanceStatus === 'ARRIVED' ? 'ARRIVED' : b.status.replace('_', ' ')}
+                </span>
+                {b.attendanceStatus && b.attendanceRecordedAt && <p className="text-xs text-neutral-600">
+                  {attendanceLabels[b.attendanceStatus]} {restaurantLocalInput(b.attendanceRecordedAt, zone).replace('T', ' ')}
+                </p>}
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               {['PENDING', 'CONFIRMED', 'WAITING'].includes(b.status) && <>
@@ -222,13 +237,16 @@ export function ReservationsWorkspace() {
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => action(b, 'CANCEL')}>Cancel</Button>
               </>}
               {b.status === 'PENDING' && <Button size="sm" disabled={busy} onClick={() => action(b, 'CONFIRM')}>Confirm</Button>}
-              {['CONFIRMED', 'WAITING'].includes(b.status) && <>
-                <Button size="sm" disabled={busy} onClick={() => { setSeating(b); setSeatTable(b.tableId || ''); }}>Seat</Button>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => action(b, 'NO_SHOW')}>No-show</Button>
-              </>}
+              {canMarkArrived(b, nowMs) &&
+                <Button size="sm" disabled={busy} onClick={() => action(b, 'ARRIVED')}>Mark arrived</Button>}
+              {['CONFIRMED', 'WAITING'].includes(b.status) &&
+                <Button size="sm" disabled={busy} onClick={() => { setSeating(b); setSeatTable(b.tableId || ''); }}>Seat</Button>}
+              {canMarkNoShow(b, nowMs) &&
+                <Button size="sm" variant="outline" disabled={busy} onClick={() => action(b, 'NO_SHOW')}>No-show</Button>}
             </div>
           </Card>
         ))}
+      <NoShowHistory refreshKey={historyVersion} />
       <Modal isOpen={!!form} onClose={() => setForm(null)} title={editing ? 'Edit booking' : 'Add booking'}>
         {form && <form className="space-y-3" onSubmit={submit}>
           <Select label="Type" value={form.kind} disabled={!!editing} onChange={e => setForm({ ...form, kind: e.target.value as BookingKind })}>
