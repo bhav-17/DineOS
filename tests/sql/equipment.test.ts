@@ -26,7 +26,7 @@ const suspended = buildStaffMember({
 
 async function setupEquipment(db: Db) {
   await setupSchema(db);
-  await db.exec(readFileSync('docs/pending-migrations/equipment_maintenance.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/00051_equipment_maintenance.sql', 'utf8'));
 
   for (const r of [buildRestaurant({ timezone: 'Asia/Kolkata' }), buildRestaurant({}, 2)]) {
     await rows(
@@ -85,6 +85,37 @@ describe('equipment maintenance SQL & RPCs', () => {
       'Main kitchen chiller',
     ]);
     expect(eq.identifier).toBe('FRIDGE-01');
+
+    // Omitting purchase_date preserves existing value; explicit clear sets it to NULL
+    const preservedEq = await rpc(db, 'rpc_save_equipment', [
+      manager.restaurant_id,
+      manager.id,
+      eq.id,
+      'Walk-in Fridge Updated',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+    ]);
+    expect(preservedEq.purchaseDate).toBe('2025-05-01');
+
+    const clearedEq = await rpc(db, 'rpc_save_equipment', [
+      manager.restaurant_id,
+      manager.id,
+      eq.id,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+    ]);
+    expect(clearedEq.purchaseDate).toBeNull();
 
     // Duplicate identifier rejected
     await expect(
@@ -150,7 +181,7 @@ describe('equipment maintenance SQL & RPCs', () => {
     expect(ws1.records[0].isOverdue).toBe(true);
     expect(ws1.records[1].isOverdue).toBe(false);
 
-    // Complete the overdue record
+    // Complete the overdue record while explicitly clearing responsible_member_id
     const completed = await rpc(db, 'rpc_update_maintenance_record', [
       manager.restaurant_id,
       manager.id,
@@ -159,9 +190,25 @@ describe('equipment maintenance SQL & RPCs', () => {
       '2027-01-01',
       null,
       null,
+      true,
     ]);
     expect(completed.status).toBe('COMPLETED');
+    expect(completed.responsibleMemberId).toBeNull();
     expect(completed.completedAt).toBeTruthy();
+
+    // Completing another record while omitting responsible_member_id preserves it
+    const completedPreserved = await rpc(db, 'rpc_update_maintenance_record', [
+      manager.restaurant_id,
+      manager.id,
+      upcomingRec.id,
+      'COMPLETE',
+      '2027-01-02',
+      null,
+      null,
+      false,
+    ]);
+    expect(completedPreserved.status).toBe('COMPLETED');
+    expect(completedPreserved.responsibleMemberId).toBe(waiter.id);
 
     // Deactivate equipment without deleting service history
     const deactivated = await rpc(db, 'rpc_save_equipment', [

@@ -1,7 +1,4 @@
--- PENDING MIGRATION: equipment_maintenance.sql
--- DO NOT assign a numeric prefix inside supabase/migrations/ until issue #85 resolves
--- the existing migration version collisions. Once #85 lands, move this file into
--- supabase/migrations/<next_version>_equipment_maintenance.sql.
+-- Migration 00051: Restaurant equipment register and maintenance tracking (#195 / PR #210).
 
 CREATE TABLE IF NOT EXISTS public.restaurant_equipment (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -66,7 +63,8 @@ CREATE OR REPLACE FUNCTION public.rpc_save_equipment(
   p_purchase_date date DEFAULT NULL,
   p_operational_status text DEFAULT 'OPERATIONAL',
   p_is_active boolean DEFAULT true,
-  p_notes text DEFAULT ''
+  p_notes text DEFAULT '',
+  p_clear_purchase_date boolean DEFAULT false
 ) RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -143,7 +141,11 @@ BEGIN
        SET name = CASE WHEN p_name IS NOT NULL THEN btrim(p_name) ELSE name END,
            category = CASE WHEN p_category IS NOT NULL THEN p_category ELSE category END,
            identifier = CASE WHEN p_identifier IS NOT NULL THEN btrim(p_identifier) ELSE identifier END,
-           purchase_date = CASE WHEN p_purchase_date IS NOT NULL THEN p_purchase_date ELSE purchase_date END,
+           purchase_date = CASE
+             WHEN coalesce(p_clear_purchase_date, false) THEN NULL
+             WHEN p_purchase_date IS NOT NULL THEN p_purchase_date
+             ELSE purchase_date
+           END,
            operational_status = CASE WHEN p_operational_status IS NOT NULL THEN p_operational_status ELSE operational_status END,
            is_active = CASE WHEN p_is_active IS NOT NULL THEN p_is_active ELSE is_active END,
            notes = CASE WHEN p_notes IS NOT NULL THEN btrim(p_notes) ELSE notes END,
@@ -158,6 +160,7 @@ BEGIN
     'id', v_equipment.id,
     'name', v_equipment.name,
     'identifier', v_equipment.identifier,
+    'purchaseDate', v_equipment.purchase_date,
     'operationalStatus', v_equipment.operational_status,
     'isActive', v_equipment.is_active
   );
@@ -371,7 +374,8 @@ CREATE OR REPLACE FUNCTION public.rpc_update_maintenance_record(
   p_action text,
   p_service_date date DEFAULT NULL,
   p_description text DEFAULT NULL,
-  p_responsible_member_id uuid DEFAULT NULL
+  p_responsible_member_id uuid DEFAULT NULL,
+  p_clear_responsible_member_id boolean DEFAULT false
 ) RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -428,7 +432,11 @@ BEGIN
        SET status = 'COMPLETED',
            service_date = p_service_date,
            description = CASE WHEN p_description IS NOT NULL THEN btrim(p_description) ELSE description END,
-           responsible_member_id = coalesce(p_responsible_member_id, responsible_member_id),
+           responsible_member_id = CASE
+             WHEN coalesce(p_clear_responsible_member_id, false) THEN NULL
+             WHEN p_responsible_member_id IS NOT NULL THEN p_responsible_member_id
+             ELSE responsible_member_id
+           END,
            completed_at = clock_timestamp(),
            updated_by = p_member_id,
            updated_at = clock_timestamp()
@@ -451,20 +459,21 @@ BEGIN
     'id', v_record.id,
     'status', v_record.status,
     'serviceDate', v_record.service_date,
+    'responsibleMemberId', v_record.responsible_member_id,
     'completedAt', v_record.completed_at
   );
 END $$;
 
 REVOKE ALL ON FUNCTION
-  public.rpc_save_equipment(uuid, uuid, uuid, text, text, text, date, text, boolean, text),
+  public.rpc_save_equipment(uuid, uuid, uuid, text, text, text, date, text, boolean, text, boolean),
   public.rpc_list_equipment_workspace(uuid, uuid, boolean),
   public.rpc_create_maintenance_record(uuid, uuid, uuid, text, date, date, text, uuid),
-  public.rpc_update_maintenance_record(uuid, uuid, uuid, text, date, text, uuid)
+  public.rpc_update_maintenance_record(uuid, uuid, uuid, text, date, text, uuid, boolean)
   FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION
-  public.rpc_save_equipment(uuid, uuid, uuid, text, text, text, date, text, boolean, text),
+  public.rpc_save_equipment(uuid, uuid, uuid, text, text, text, date, text, boolean, text, boolean),
   public.rpc_list_equipment_workspace(uuid, uuid, boolean),
   public.rpc_create_maintenance_record(uuid, uuid, uuid, text, date, date, text, uuid),
-  public.rpc_update_maintenance_record(uuid, uuid, uuid, text, date, text, uuid)
+  public.rpc_update_maintenance_record(uuid, uuid, uuid, text, date, text, uuid, boolean)
   TO service_role;

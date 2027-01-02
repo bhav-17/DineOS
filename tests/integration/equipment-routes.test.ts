@@ -136,10 +136,38 @@ describe('admin equipment API routes', () => {
         body: JSON.stringify({
           action: 'COMPLETE',
           serviceDate: '2027-01-05',
+          responsibleMemberId: null,
         }),
       }),
       { params: Promise.resolve({ recordId: RECORD_ID }) }
     );
     expect(completeRes.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenLastCalledWith(
+      'rpc_update_maintenance_record',
+      expect.objectContaining({
+        p_responsible_member_id: null,
+        p_clear_responsible_member_id: true,
+      })
+    );
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: { id: EQUIPMENT_ID, name: 'Chiller', identifier: 'FRIDGE-01', purchaseDate: null, isActive: true },
+      error: null,
+    });
+    const clearDateRes = await patchEquipment(
+      new Request(`http://localhost/api/admin/equipment/${EQUIPMENT_ID}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ purchaseDate: null }),
+      }),
+      { params: Promise.resolve({ equipmentId: EQUIPMENT_ID }) }
+    );
+    expect(clearDateRes.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenLastCalledWith(
+      'rpc_save_equipment',
+      expect.objectContaining({
+        p_purchase_date: null,
+        p_clear_purchase_date: true,
+      })
+    );
   });
 });

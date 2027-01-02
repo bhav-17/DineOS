@@ -62,6 +62,7 @@ export async function createEquipment(
       p_operational_status: input.operationalStatus,
       p_is_active: true,
       p_notes: input.notes ?? '',
+      p_clear_purchase_date: false,
     }),
     'createEquipment'
   );
@@ -89,6 +90,7 @@ export async function updateEquipment(
       p_operational_status: input.operationalStatus ?? null,
       p_is_active: input.isActive ?? null,
       p_notes: input.notes ?? null,
+      p_clear_purchase_date: input.purchaseDate === null,
     }),
     'updateEquipment'
   );
@@ -136,6 +138,7 @@ export async function updateMaintenanceRecord(
       p_service_date: input.serviceDate ?? null,
       p_description: input.description ?? null,
       p_responsible_member_id: input.responsibleMemberId ?? null,
+      p_clear_responsible_member_id: input.responsibleMemberId === null,
     }),
     'updateMaintenanceRecord'
   );
