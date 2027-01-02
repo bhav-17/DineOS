@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import { Archive, Ban, Download, ExternalLink, FileText, RefreshCw } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, Modal, Spinner } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/Toast';
+import { QrPosterDesigner } from '@/components/admin/QrPosterDesigner';
 
 interface TableRow {
   id: string;
@@ -133,6 +134,11 @@ export default function AdminQrManagementPage() {
           </a>
         </div>
       </div>
+
+      <QrPosterDesigner
+        restaurantSlug={restaurantSlug}
+        tables={tables.filter((t) => t.isActive && !t.qrRevokedAt && t.qrToken)}
+      />
 
       {tables.length === 0 ? (
         <EmptyState

@@ -87,6 +87,7 @@ POST tables/[tableId]/regenerate-qr|Regenerate table QR|tableId|{table}|auto
 POST tables/[tableId]/revoke-qr|Revoke table QR|tableId|{table}|auto
 GET tables/[tableId]/qr|Download table QR|format=svg or png (default png)|SVG or PNG file|auto
 GET tables/qr-bundle|Download QR bundle|format=pdf or zip|PDF or ZIP file|auto
+POST tables/qr-posters|Create branded QR posters|multipart: design (JSON), logo file optional|PDF file|auto
 GET restaurants/settings|Read restaurant settings|—|{restaurant}|auto
 PATCH restaurants/settings|Update restaurant settings|restaurantSettings|{restaurant}|auto
 GET notifications|List current user notifications|—|{notifications}|Staff by default, or signed-in customer order updates with `?scope=customer`. Empty list without actor

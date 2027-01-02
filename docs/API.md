@@ -124,6 +124,7 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `POST /api/tables/[tableId]/revoke-qr` | Revoke table QR | tableId | {table} | Staff: OWNER, MANAGER · QR_MANAGE |
 | `GET /api/tables/[tableId]/qr` | Download table QR | format=svg or png (default png) | SVG or PNG file | Staff: OWNER, MANAGER · QR_MANAGE |
 | `GET /api/tables/qr-bundle` | Download QR bundle | format=pdf or zip | PDF or ZIP file | Staff: OWNER, MANAGER · QR_MANAGE |
+| `POST /api/tables/qr-posters` | Create branded QR posters | multipart: design (JSON), logo file optional | PDF file | Staff: OWNER, MANAGER · QR_MANAGE |
 | `GET /api/restaurants/settings` | Read restaurant settings | — | {restaurant} | Staff: OWNER, MANAGER |
 | `PATCH /api/restaurants/settings` | Update restaurant settings | restaurantSettings | {restaurant} | Staff: OWNER · SETTINGS_MANAGE |
 | `GET /api/notifications` | List current user notifications | — | {notifications} | Staff by default, or signed-in customer order updates with `?scope=customer`. Empty list without actor |
