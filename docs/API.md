@@ -70,6 +70,10 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | Method and path | Purpose | Request | Success response | Access |
 |---|---|---|---|---|
 | `GET /api/admin/analytics` | Get analytics report | range=today,7d,30d,90d,custom; from,to for custom | range, analytics | Staff: OWNER, MANAGER · ANALYTICS_VIEW |
+| `GET /api/admin/branches` | List organisation branches visible to the viewer | — | organisation, branches | Staff: OWNER, MANAGER |
+| `POST /api/admin/branches` | Create an organisation branch | createBranch | branch | Staff: OWNER · SETTINGS_MANAGE |
+| `PATCH /api/admin/branches` | Activate or deactivate a branch, or transfer organisation ownership | action=setActive with setBranchActive, or action=transferOwnership with transferOrganisationOwnership | branch or organisation | Staff: OWNER · SETTINGS_MANAGE |
+| `GET /api/admin/branches/analytics` | Consolidated analytics across authorised branches | range=today,7d,30d,90d,custom; from,to for custom | range, organisation, consolidated, branches | Staff: OWNER, MANAGER · ANALYTICS_VIEW |
 | `GET /api/admin/audit-logs` | View owner staff audit logs | from,to (UTC YYYY-MM-DD), action, actorUserId, page, pageSize optional | logs, total, page, pageSize, filterOptions | Staff: OWNER |
 | `GET /api/admin/categories` | List menu categories | — | {categories} | Staff: OWNER, MANAGER · MENU_MANAGE |
 | `POST /api/admin/categories` | Create category | menuCategory | {category} (201) | Staff: OWNER, MANAGER · MENU_MANAGE |
@@ -151,6 +155,7 @@ Named request schemas below correspond to exports in [schemas.ts](../src/lib/val
 - **alertAction** — `{ action: ACKNOWLEDGE / RESOLVE }` or `{ action: ASSIGN; assigneeUserId: uuid; expectedAssigneeId: uuid or null }` (`OWNER`/`MANAGER` with `ALERTS_MANAGE` can assign or reassign unresolved alerts to active eligible members; `WAITER` can only self-assign unassigned, unresolved alerts routed to waiters)
 - **confirmCashPayment** — `{ collectedAmountPaise?: integer (> 0); notes?: string […–300] }`
 - **createBillSplit** — `{ splitType: EQUAL / ITEM_BASED / CUSTOM; participants: array of { participantName: string [1–80]; amountDuePaise?: integer (> 0); items?: array of { orderItemId: uuid; quantityAllocated: number (> 0) } } [2–20 items] }`
+- **createBranch** — `{ name: string [2–120]; slug: string [3–60]; address: string [5–300]; phone: string [7–25]; email?: email or ; currency?: string [3–6] = "INR"; timezone?: string [2–64] = "Asia/Kolkata"; restaurantType?: DINE_IN / CAFE / QSR / BAR / FINE_DINING / CLOUD_KITCHEN = "DINE_IN"; openingHours?: { mon?: string […–40]; tue?: string […–40]; wed?: string […–40]; thu?: string […–40]; fri?: string […–40]; sat?: string […–40]; sun?: string […–40] } }`
 - **createGame** — `{ gameType: TIC_TAC_TOE / TRIVIA / ROCK_PAPER_SCISSORS / CONNECT_FOUR; mode?: SAME_TABLE / CROSS_TABLE = "SAME_TABLE"; invitedTableId?: uuid; displayName?: string [1–40] }`
 - **createHandover** — `{ content: string [1–1000]; area?: GENERAL / FLOOR / KITCHEN / INVENTORY = "GENERAL"; shiftId?: uuid }`
 - **createIngredient** — `{ name: string [2–100]; sku?: string […–40] or ; unit: string [1–20]; costPerUnitPaise?: integer [0–9007199254740991] = 0; supplier?: string […–120] or ; initialQuantity?: number [0–…] = 0; lowStockThreshold?: number [0–…] = 0 }`

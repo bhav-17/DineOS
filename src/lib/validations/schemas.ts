@@ -24,6 +24,47 @@ export const registerRestaurantSchema = z.object({
   serviceChargePercent: z.coerce.number().min(0).max(30).default(0),
 });
 
+const openingHoursSchema = z
+  .object({
+    mon: z.string().trim().max(40).optional(),
+    tue: z.string().trim().max(40).optional(),
+    wed: z.string().trim().max(40).optional(),
+    thu: z.string().trim().max(40).optional(),
+    fri: z.string().trim().max(40).optional(),
+    sat: z.string().trim().max(40).optional(),
+    sun: z.string().trim().max(40).optional(),
+  })
+  .strict();
+
+export const createBranchSchema = z.object({
+  name: z.string().trim().min(2, 'Branch name must be at least 2 characters').max(120),
+  slug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, 'Slug must be at least 3 characters')
+    .max(60)
+    .regex(slugRegex, 'Slug may only contain lowercase letters, numbers, and hyphens'),
+  address: z.string().trim().min(5, 'Address is required').max(300),
+  phone: z.string().trim().min(7, 'Valid phone number is required').max(25),
+  email: z.string().trim().email('Invalid email').optional().or(z.literal('')),
+  currency: z.string().trim().min(3).max(6).default('INR'),
+  timezone: z.string().trim().min(2).max(64).default('Asia/Kolkata'),
+  restaurantType: z
+    .enum(['DINE_IN', 'CAFE', 'QSR', 'BAR', 'FINE_DINING', 'CLOUD_KITCHEN'])
+    .default('DINE_IN'),
+  openingHours: openingHoursSchema.optional(),
+});
+
+export const setBranchActiveSchema = z.object({
+  branchId: z.string().uuid(),
+  isActive: z.boolean(),
+});
+
+export const transferOrganisationOwnershipSchema = z.object({
+  newOwnerEmail: z.string().trim().email('Enter the new owner account email'),
+});
+
 export const languageConfigSchema = z.object({
   defaultLocale: z.enum(['en', 'hi', 'es']),
   supportedLocales: z.array(z.enum(['en', 'hi', 'es'])).min(1).max(3)

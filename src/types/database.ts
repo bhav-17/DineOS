@@ -167,8 +167,19 @@ export interface ReceiptSnapshotData {
 // Raw Supabase snake_case Row Interfaces
 // ============================================================
 
+export interface DbOrganisationRow {
+  id: string;
+  name: string;
+  slug: string;
+  owner_user_id: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DbRestaurantRow {
   id: string;
+  organisation_id?: string | null;
   slug: string;
   name: string;
   logo_url: string | null;

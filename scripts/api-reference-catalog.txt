@@ -43,6 +43,10 @@ PATCH staff/bookings/[bookingId]|Edit floor booking|booking request|{booking}|St
 POST staff/bookings/[bookingId]|Confirm, cancel, seat, or mark no-show|bookingAction|{booking}|Staff: OWNER, MANAGER, WAITER · ORDERS_WAITER_UPDATE
 DELETE staff/invitations/[invitationId]|Revoke invitation|invitationId|{ok}|auto
 GET admin/analytics|Get analytics report|range=today,7d,30d,90d,custom; from,to for custom|range, analytics|auto
+GET admin/branches|List organisation branches visible to the viewer|—|organisation, branches|auto
+POST admin/branches|Create an organisation branch|createBranch|branch|auto
+PATCH admin/branches|Activate or deactivate a branch, or transfer organisation ownership|action=setActive with setBranchActive, or action=transferOwnership with transferOrganisationOwnership|branch or organisation|auto
+GET admin/branches/analytics|Consolidated analytics across authorised branches|range=today,7d,30d,90d,custom; from,to for custom|range, organisation, consolidated, branches|auto
 GET admin/audit-logs|View owner staff audit logs|from,to (UTC YYYY-MM-DD), action, actorUserId, page, pageSize optional|logs, total, page, pageSize, filterOptions|auto
 GET admin/categories|List menu categories|—|{categories}|auto
 POST admin/categories|Create category|menuCategory|{category} (201)|auto
