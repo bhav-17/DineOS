@@ -11,6 +11,7 @@ import {
   countExtraMenuFilters,
   DEFAULT_MENU_FILTERS,
   DIETARY_FILTER_OPTIONS,
+  evaluateItemAllergenSafety,
   filterMenuItems,
   getCategoryItemCounts,
   isPricePresetActive,
@@ -27,6 +28,7 @@ import { localizedField, type LanguageConfig, type MenuTranslations } from '@/li
 import { useCart, type CartCustomization } from '@/contexts/CartContext';
 import { menuCardImageUrl } from '@/lib/menu-images';
 import { cn, formatINR } from '@/lib/utils';
+import type { DietaryType } from '@/types/database';
 
 interface CategoryRow {
   translations?: MenuTranslations;
@@ -64,6 +66,7 @@ interface MenuItemRow {
   isPopular: boolean;
   isRecommended: boolean;
   isArchived?: boolean;
+  allergens?: readonly string[] | null;
   customizations: CustomizationRow[];
 }
 
@@ -122,6 +125,56 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
   } | null>(null);
   const [savedError, setSavedError] = useState('');
   const [savingFavouriteId, setSavingFavouriteId] = useState<string | null>(null);
+  const [prefAuthenticated, setPrefAuthenticated] = useState(false);
+  const [prefTags, setPrefTags] = useState<DietaryType[]>([]);
+  const [prefFilterEnabled, setPrefFilterEnabled] = useState(true);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch('/api/customer/preferences', {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return res.json() as Promise<{
+          authenticated: boolean;
+          dietaryTags: DietaryType[];
+          filterEnabled: boolean;
+        }>;
+      })
+      .then((payload) => {
+        if (!payload || controller.signal.aborted) return;
+        setPrefAuthenticated(payload.authenticated);
+        setPrefTags(payload.dietaryTags ?? []);
+        setPrefFilterEnabled(payload.filterEnabled ?? true);
+      })
+      .catch(() => {
+        // Ignore transient preference fetch errors so menu browsing remains uninterrupted.
+      });
+    return () => controller.abort();
+  }, []);
+
+  const persistDietaryPreferences = async (nextTags: DietaryType[], nextEnabled: boolean) => {
+    if (!prefAuthenticated || savingPrefs) return;
+    setSavingPrefs(true);
+    try {
+      const res = await fetch('/api/customer/preferences', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dietaryTags: nextTags, filterEnabled: nextEnabled }),
+      });
+      if (!res.ok) throw new Error('Could not save dietary preferences.');
+      const saved = (await res.json()) as { dietaryTags: DietaryType[]; filterEnabled: boolean };
+      setPrefTags(saved.dietaryTags);
+      setPrefFilterEnabled(saved.filterEnabled);
+    } catch {
+      toast({ title: 'Could not save dietary preferences.', kind: 'error' });
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
 
   // Authenticated users' favourites are persisted by restaurant on the server.
   // Guests do not receive a generated or browser-stored favourites identity.
@@ -383,10 +436,12 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
     const matching = filterMenuItems(data.items, filters, {
       restaurantId: data.restaurant.id,
       locale,
+      preferredDietaryTypes: prefTags,
+      applySavedPreferences: prefAuthenticated && prefFilterEnabled,
     });
     if (!savedOnly) return matching;
     return matching.filter((item) => savedIds.has(item.id));
-  }, [data, filters, locale, savedOnly, savedIds]);
+  }, [data, filters, locale, savedOnly, savedIds, prefAuthenticated, prefFilterEnabled, prefTags]);
 
   const activeFilterCount = useMemo(
     () => countActiveMenuFilters(filters) + (savedOnly ? 1 : 0),
@@ -464,6 +519,57 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
         <p className="rounded-lg border border-[#171717]/10 bg-white p-3 text-sm text-[#525252]">
           <Link href="/login" className="font-semibold text-[#c2410c] underline">Sign in</Link> to save favourite dishes and revisit them on future visits. Guest favourites are not stored.
         </p>
+      )}
+      {prefAuthenticated && (
+        <Card className="p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#171717]">Saved dietary preferences</h2>
+              <p className="text-xs text-[#525252]">
+                Preference matches dietary tags only and is not a verified allergen-safety guarantee.
+              </p>
+            </div>
+            {prefTags.length > 0 && (
+              <Button
+                type="button"
+                variant={prefFilterEnabled ? 'primary' : 'outline'}
+                size="sm"
+                disabled={savingPrefs}
+                onClick={() => void persistDietaryPreferences(prefTags, !prefFilterEnabled)}
+              >
+                {prefFilterEnabled ? 'Preference filter: On' : 'Preference filter: Paused'}
+              </Button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {DIETARY_FILTER_OPTIONS.filter((opt) => opt.key !== 'ALL').map((opt) => {
+              const tag = opt.key as DietaryType;
+              const selected = prefTags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={savingPrefs}
+                  onClick={() => {
+                    const nextTags = selected
+                      ? prefTags.filter((t) => t !== tag)
+                      : [...prefTags, tag];
+                    void persistDietaryPreferences(nextTags, prefFilterEnabled);
+                  }}
+                  className={cn(
+                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    selected
+                      ? 'border-[#c2410c] bg-[#c2410c] text-white'
+                      : 'border-[#171717]/15 bg-white text-[#525252] hover:bg-[#f4f4f5]'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </Card>
       )}
       {/* Search & Filters */}
       <section aria-label="Search and filter menu">
@@ -910,11 +1016,20 @@ export function CustomerMenuClient({ initialSlug }: { initialSlug?: string }) {
                       <p className="text-xs text-[#525252] line-clamp-2">{localizedField(item.description, item.translations, locale, 'description')}</p>
                     )}
 
+                    {prefAuthenticated && prefFilterEnabled && prefTags.includes(item.dietaryType) && (
+                      <p className="text-[11px] text-[#525252]">
+                        {evaluateItemAllergenSafety(item).notice}
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#737373]">
                         <Clock className="h-3 w-3" strokeWidth={1.75} />
                         {t('menu.prepMinutes', { minutes: item.prepTimeMinutes })}
                       </span>
+                      {prefAuthenticated && prefFilterEnabled && prefTags.includes(item.dietaryType) && (
+                        <Badge tone="blue">Preference match</Badge>
+                      )}
                       {item.isPopular && <Badge tone="amber">{t('menu.popular')}</Badge>}
                       {item.isRecommended && <Badge tone="accent">{t('menu.recommended')}</Badge>}
                       {item.customizations.length > 0 && (

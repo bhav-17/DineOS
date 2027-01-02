@@ -52,6 +52,7 @@ export interface MenuFilterableItem {
   isPopular: boolean;
   isRecommended: boolean;
   isArchived?: boolean;
+  allergens?: readonly string[] | null;
 }
 
 export interface MenuFilterState {
@@ -79,6 +80,48 @@ export interface FilterMenuOptions {
   restaurantId?: string;
   /** When set, search also matches localized name and description for this locale. */
   locale?: Locale;
+  /** Saved customer dietary tags used when applySavedPreferences is true. */
+  preferredDietaryTypes?: readonly DietaryType[];
+  /** Allows customers to temporarily disable saved preference filtering. */
+  applySavedPreferences?: boolean;
+}
+
+export interface AllergenSafetyAssessment {
+  status: 'MISSING' | 'DECLARED';
+  isVerifiedSafe: false;
+  declaredAllergens: string[];
+  notice: string;
+}
+
+export function matchesDietaryPreferences(
+  item: Pick<MenuFilterableItem, 'dietaryType'>,
+  preferredDietaryTypes: readonly DietaryType[]
+): boolean {
+  if (preferredDietaryTypes.length === 0) return true;
+  return preferredDietaryTypes.includes(item.dietaryType);
+}
+
+export function evaluateItemAllergenSafety(
+  item: Pick<MenuFilterableItem, 'allergens'>
+): AllergenSafetyAssessment {
+  if (!Array.isArray(item.allergens)) {
+    return {
+      status: 'MISSING',
+      isVerifiedSafe: false,
+      declaredAllergens: [],
+      notice: 'Allergen information not provided. Confirm with staff before ordering.',
+    };
+  }
+  const declared = item.allergens.map((a) => a.trim()).filter(Boolean);
+  return {
+    status: 'DECLARED',
+    isVerifiedSafe: false,
+    declaredAllergens: declared,
+    notice:
+      declared.length > 0
+        ? `Declared allergens: ${declared.join(', ')}. Preference match is not an allergen-safety guarantee.`
+        : 'Dietary preference match only — confirm with staff for severe allergies.',
+  };
 }
 
 export interface ResolvedPriceRange {
@@ -153,6 +196,14 @@ export function filterMenuItems<T extends MenuFilterableItem>(
       return false;
     }
     if (filters.dietaryType !== 'ALL' && item.dietaryType !== filters.dietaryType) {
+      return false;
+    }
+    if (
+      options.applySavedPreferences &&
+      options.preferredDietaryTypes &&
+      options.preferredDietaryTypes.length > 0 &&
+      !matchesDietaryPreferences(item, options.preferredDietaryTypes)
+    ) {
       return false;
     }
     if (filters.availability === 'AVAILABLE' && !item.isAvailable) {
