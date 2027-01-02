@@ -322,6 +322,23 @@ test.describe('admin', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
     await check(page, 'admin-stocktake-post');
   });
+
+  test('service recovery history, form and cancel', async ({ page }) => {
+    await page.setViewportSize(MOBILE);
+    await page.goto('/admin/service-recovery');
+    await expect(page.getByText('A record does not refund or pay anything.')).toBeVisible();
+    await expect(page.getByText(/Wrong order/)).toBeVisible();
+    await check(page, 'admin-service-recovery');
+
+    await page.getByRole('button', { name: 'New record' }).click();
+    await expect(page.getByLabel('Order number')).toBeVisible();
+    await check(page, 'admin-service-recovery-form');
+    await page.getByRole('button', { name: 'Close dialog' }).click();
+
+    await page.getByRole('button', { name: 'Cancel record for order #2' }).click();
+    await expect(page.getByLabel('Reason for cancelling')).toBeVisible();
+    await check(page, 'admin-service-recovery-cancel');
+  });
 });
 
 test('login', async ({ page }) => {

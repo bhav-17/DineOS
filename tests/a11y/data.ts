@@ -1,5 +1,6 @@
 import type { CustomerContextPayload } from '@/components/customer/CustomerShell';
 import type { KitchenProjectedTicket } from '@/services/orders/logic';
+import type { RecoveryHistory, RecoveryRecord } from '@/services/service-recovery/logic';
 import { buildRolePermissionMatrix } from '@/lib/permissions/rbac';
 
 /** The time every screen is shown at. */
@@ -129,6 +130,19 @@ export const stocktake = {
   ],
 };
 
+const recovery: RecoveryRecord = {
+  id: 'recovery-1', orderNumber: 2, category: 'COMPLIMENTARY_ITEM', reason: 'Starter arrived late',
+  details: 'Free dessert for the table', valuePaise: 15000, status: 'ACTIVE', feedbackRating: 2,
+  createdAt: EARLIER, createdBy: 'Asha Rao', cancelledAt: null, cancelledBy: null, cancelReason: null,
+};
+const recoveryHistory: RecoveryHistory = {
+  hasMore: true,
+  records: [recovery, {
+    ...recovery, id: 'recovery-2', category: 'GOODWILL_CREDIT', valuePaise: null, feedbackRating: null,
+    status: 'CANCELLED', cancelledAt: NOW, cancelledBy: 'Asha Rao', cancelReason: 'Wrong order',
+  }],
+};
+
 /** Responses for the API calls the screens make. Any call missing here fails the test. */
 export const api: Record<string, unknown> = {
   '/api/customer/context': context,
@@ -235,6 +249,7 @@ export const api: Record<string, unknown> = {
     ],
   },
   '/api/admin/menu': { categories, items },
+  '/api/admin/service-recovery': recoveryHistory,
   '/api/admin/orders': {
     orders: [
       {

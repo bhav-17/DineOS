@@ -9,6 +9,7 @@ import {
   CHECKLIST_TITLE_MAX_LENGTH,
 } from '@/services/checklists/logic';
 import { HANDOVER_AREAS, HANDOVER_MAX_LENGTH, HANDOVER_STATUSES } from '@/services/handovers/logic';
+import { RECOVERY_CATEGORIES } from '@/services/service-recovery/logic';
 import { validateAvailabilitySchedule, type Weekday } from '@/services/menu/availability';
 import { isRestaurantTimeZone, isValidExceptionWindow } from '@/services/restaurants/opening-hours';
 
@@ -606,6 +607,8 @@ export const staffAuditLogActions = [
   'RECIPE_UPSERTED',
   'RESTAURANT_CREATED_WITH_OWNER',
   'RESTAURANT_SETTINGS_UPDATED',
+  'SERVICE_RECOVERY_CANCELLED',
+  'SERVICE_RECOVERY_CREATED',
   'SPLIT_CASH_CONFIRMED',
   'STAFF_INVITATION_ACCEPTED',
   'STAFF_INVITATION_CREATED',
@@ -709,6 +712,29 @@ export const handoverQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(10000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 }).refine(q => !q.from || !q.to || q.from <= q.to, 'End date must be on or after start date.');
+
+const recoveryText = (required: string, max: number) =>
+  z.string(required).trim().min(1, required).max(max, `Use at most ${max} characters`)
+    .refine(value => !value.includes('\0'), 'Invalid text');
+
+export const createServiceRecoverySchema = z.strictObject({
+  orderNumber: z.number().int().min(1, 'Enter an order number').max(2147483647, 'Order number is too large'),
+  linkFeedback: z.boolean().default(false),
+  category: z.enum(RECOVERY_CATEGORIES),
+  reason: recoveryText('Enter a reason', 300),
+  details: recoveryText('Enter the recovery details', 1000),
+  valuePaise: z.number().int().min(1, 'Value must be greater than zero').max(2147483647, 'Value is too large').optional(),
+  idempotencyKey: idempotencyKeySchema,
+});
+
+export const cancelServiceRecoverySchema = z.strictObject({
+  reason: recoveryText('Enter a reason for cancelling', 300),
+});
+
+export const serviceRecoveryQuerySchema = z.strictObject({
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
 
 export const checklistTaskInputSchema = z.strictObject({
   title: z.string().trim().min(1, 'Task title is required').max(CHECKLIST_TASK_TITLE_MAX_LENGTH),

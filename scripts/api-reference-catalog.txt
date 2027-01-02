@@ -75,6 +75,9 @@ PATCH admin/procurement/suppliers/[id]|Update supplier|supplier details|{supplie
 GET admin/schedule|List staff schedule|date optional; view=day or week|schedule workspace|auto
 POST admin/schedule|Create or update staff schedule|schedule action payload|{result}|auto
 GET admin/feedback|List feedback analytics|from, to, complaintsOnly=true optional|feedback workspace|auto
+GET admin/service-recovery|List service recovery records, newest first|page (1–10000), limit (1–50, default 20)|{records, hasMore}|auto
+POST admin/service-recovery|Record a goodwill gesture; never refunds or pays|createServiceRecovery|{id, status, replayed} (201, or 200 when replayed)|auto
+POST admin/service-recovery/[recordId]/cancel|Cancel a record once, keeping it in the history|cancelServiceRecovery|{id, status}, 409 when already cancelled|auto
 GET admin/inventory|List inventory workspace|—|inventory workspace|auto
 POST admin/inventory|Create ingredient|createIngredient|{ingredient} (201)|auto
 POST admin/inventory/[ingredientId]/adjust|Record stock movement|adjustStock|movement result|auto

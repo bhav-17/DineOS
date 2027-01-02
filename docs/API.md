@@ -99,6 +99,9 @@ Successful responses usually use HTTP 200, with 201 for creation where shown. Er
 | `GET /api/admin/schedule` | List staff schedule | date optional; view=day or week | schedule workspace | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 | `POST /api/admin/schedule` | Create or update staff schedule | schedule action payload | {result} | Staff: OWNER, MANAGER · STAFF_MANAGE_FLOOR |
 | `GET /api/admin/feedback` | List feedback analytics | from, to (inclusive restaurant-local YYYY-MM-DD), complaintsOnly=true optional | feedback workspace | Staff: OWNER, MANAGER · FEEDBACK_VIEW |
+| `GET /api/admin/service-recovery` | List service recovery records, newest first | page (1–10000), limit (1–50, default 20) | {records, hasMore} | Staff: OWNER, MANAGER · FEEDBACK_VIEW |
+| `POST /api/admin/service-recovery` | Record a goodwill gesture; never refunds or pays | createServiceRecovery | {id, status, replayed} (201, or 200 when replayed) | Staff: OWNER, MANAGER · FEEDBACK_VIEW |
+| `POST /api/admin/service-recovery/[recordId]/cancel` | Cancel a record once, keeping it in the history | cancelServiceRecovery | {id, status}, 409 when already cancelled | Staff: OWNER, MANAGER · FEEDBACK_VIEW |
 | `GET /api/admin/inventory` | List inventory workspace | — | inventory workspace | Staff: OWNER, MANAGER, KITCHEN · INVENTORY_VIEW |
 | `POST /api/admin/inventory` | Create ingredient | createIngredient | {ingredient} (201) | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
 | `POST /api/admin/inventory/[ingredientId]/adjust` | Record stock movement | adjustStock | movement result | Staff: OWNER, MANAGER · INVENTORY_MANAGE |
@@ -152,12 +155,14 @@ Named request schemas below correspond to exports in [schemas.ts](../src/lib/val
 - **adjustStock** — `{ movementType: RESTOCK / ADJUSTMENT / WASTAGE; quantityDelta: number; lowStockThreshold?: number [0–…]; notes?: string […–300] }`
 - **alertAction** — `{ action: ACKNOWLEDGE / RESOLVE }` or `{ action: ASSIGN; assigneeUserId: uuid; expectedAssigneeId: uuid or null }` (`OWNER`/`MANAGER` with `ALERTS_MANAGE` can assign or reassign unresolved alerts to active eligible members; `WAITER` can only self-assign unassigned, unresolved alerts routed to waiters)
 - **bookingSlots** — `{ date: date; tableId: uuid; durationMinutes: integer [15–720]; editId?: uuid }`
+- **cancelServiceRecovery** — `{ reason: string [1–300] }`
 - **confirmCashPayment** — `{ collectedAmountPaise?: integer (> 0); notes?: string […–300] }`
 - **createBillSplit** — `{ splitType: EQUAL / ITEM_BASED / CUSTOM; participants: array of { participantName: string [1–80]; amountDuePaise?: integer (> 0); items?: array of { orderItemId: uuid; quantityAllocated: number (> 0) } } [2–20 items] }`
 - **createGame** — `{ gameType: TIC_TAC_TOE / TRIVIA / ROCK_PAPER_SCISSORS / CONNECT_FOUR; mode?: SAME_TABLE / CROSS_TABLE = "SAME_TABLE"; invitedTableId?: uuid; displayName?: string [1–40] }`
 - **createHandover** — `{ content: string [1–1000]; area?: GENERAL / FLOOR / KITCHEN / INVENTORY = "GENERAL"; shiftId?: uuid }`
 - **createIngredient** — `{ name: string [2–100]; sku?: string […–40] or ; unit: string [1–20]; costPerUnitPaise?: integer [0–9007199254740991] = 0; supplier?: string […–120] or ; initialQuantity?: number [0–…] = 0; lowStockThreshold?: number [0–…] = 0 }`
 - **createRazorpayOrder** — `{ orderId: uuid; splitParticipantId?: uuid }`
+- **createServiceRecovery** — `{ orderNumber: integer [1–2147483647]; linkFeedback?: boolean = false; category: COMPLIMENTARY_ITEM / GOODWILL_CREDIT; reason: string [1–300]; details: string [1–1000]; valuePaise?: integer [1–2147483647]; idempotencyKey: string [8–128] }`
 - **createSupportRequest** — `{ category: MISSING_ITEM / INCORRECT_ITEM / DELAY / PAYMENT / OTHER; description: string [1–500]; idempotencyKey: string [8–128] }`
 - **createTable** — `{ tableNumber: string [1–24]; section?: string […–60] = "Main"; capacity?: integer [1–40] = 4 }`
 - **customerProfileUpdate** — `{ fullName: string [2–120]; phone?: string [7–25] or  }`

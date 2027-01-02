@@ -90,8 +90,8 @@ hand-rolling checks in a handler.
 `src/services/` is split by domain, one folder per concern:
 
 `alerts`, `analytics`, `audit`, `auth`, `feedback`, `games`, `inventory`, `menu`,
-`notifications`, `orders`, `payments`, `receipts`, `restaurants`, `staff`,
-`support`, `tables`.
+`notifications`, `orders`, `payments`, `receipts`, `restaurants`,
+`service-recovery`, `staff`, `support`, `tables`.
 
 The `audit` domain is the owner-facing read model over `staff_audit_logs`: it
 scopes every query to the active restaurant, filters/paginates server-side and
